@@ -110,6 +110,7 @@ async function boot() {
 
   // 9. HUD & Garage Bindings
   const startCountdown = () => {
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     audio.unlock();
     radio.unlock();
     physics.resetToStart();

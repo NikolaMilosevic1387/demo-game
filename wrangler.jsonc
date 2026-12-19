@@ -1,0 +1,8 @@
+{
+  // Worker name — must match the Worker name in Cloudflare Dashboard (Workers & Pages)
+  "name": "yugo-run-beograd",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "."
+  }
+}

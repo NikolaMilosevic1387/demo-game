@@ -1,0 +1,12 @@
+# Security headers for all static assets
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+
+# Cache vendored Three.js r187 bundles aggressively (revalidating gracefully)
+/vendor/*
+  Cache-Control: public, max-age=604800, stale-while-revalidate=86400
+
+# Cache static icons/assets for 1 day
+/assets/*
+  Cache-Control: public, max-age=86400

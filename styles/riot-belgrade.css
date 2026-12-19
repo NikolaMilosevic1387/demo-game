@@ -1140,14 +1140,14 @@ body[data-phase="finish"] #finishScreen { display: flex; }
   position: absolute;
   font-family: 'Arial Unicode MS', system-ui, sans-serif;
   font-weight: 900;
-  font-size: 24px;
+  font-size: 22px;
   line-height: 1;
   padding: 2px 6px;
   background: var(--paper-warm);
   color: var(--ink);
-  clip-path: var(--torn);
-  filter: drop-shadow(2px 3px 0 rgba(10, 9, 8, 0.65));
-  animation: noteFloat 0.95s ease-out forwards;
+  border: 2px solid var(--ink);
+  will-change: transform, opacity;
+  animation: noteFloat 0.85s ease-out forwards;
 }
 
 .beat-note.alt {

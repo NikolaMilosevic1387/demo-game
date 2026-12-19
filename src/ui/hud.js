@@ -77,13 +77,14 @@ export function createHUD(track, callbacks) {
   bindSegGroup('roofSelector', 'roof', (v) => callbacks.onRoofChange?.(v));
   bindSegGroup('ghostSelector', 'ghost', (v) => callbacks.onGhostToggle?.(v === 'on'));
 
-  el('playBtn').addEventListener('click', () => callbacks.onPlay?.());
-  el('hudMenuBtn').addEventListener('click', () => callbacks.onMenu?.());
-  el('hudRestartBtn').addEventListener('click', () => callbacks.onRestart?.());
-  el('hudCamBtn').addEventListener('click', () => callbacks.onCamera?.());
-  el('hudRadioBtn')?.addEventListener('click', () => callbacks.onRadio?.());
-  el('finishRetryBtn').addEventListener('click', () => callbacks.onRestart?.());
-  el('finishMenuBtn').addEventListener('click', () => callbacks.onMenu?.());
+  const blurThen = (fn) => (ev) => { ev.currentTarget?.blur?.(); fn?.(); };
+  el('playBtn').addEventListener('click', blurThen(() => callbacks.onPlay?.()));
+  el('hudMenuBtn').addEventListener('click', blurThen(() => callbacks.onMenu?.()));
+  el('hudRestartBtn').addEventListener('click', blurThen(() => callbacks.onRestart?.()));
+  el('hudCamBtn').addEventListener('click', blurThen(() => callbacks.onCamera?.()));
+  el('hudRadioBtn')?.addEventListener('click', blurThen(() => callbacks.onRadio?.()));
+  el('finishRetryBtn').addEventListener('click', blurThen(() => callbacks.onRestart?.()));
+  el('finishMenuBtn').addEventListener('click', blurThen(() => callbacks.onMenu?.()));
 
   const soundBtn = el('soundToggleTitle');
   soundBtn.addEventListener('click', () => {

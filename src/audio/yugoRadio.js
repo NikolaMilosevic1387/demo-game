@@ -126,9 +126,15 @@ export function createYugoRadio() {
       const on = enabled && key === target;
       d.gain.gain.cancelScheduledValues(now);
       d.gain.gain.setTargetAtTime(on ? 1.0 : 0.0, now, fadeSec * 0.35);
-      if (enabled) {
-        // Keep active deck playing; pre-warm the other deck softly so Cerak switch is INSTANT!
+      if (on) {
         startDeckPlayback(key);
+      } else if (d.audio && !d.audio.paused) {
+        // Pause inactive stream after fade completes so only 1 live stream decodes at a time (60 FPS!)
+        setTimeout(() => {
+          if (activeStationId() !== key && d.audio && !d.audio.paused) {
+            d.audio.pause();
+          }
+        }, 420);
       }
     }
   }
@@ -316,6 +322,10 @@ export function createYugoRadio() {
         id: stId,
         isCerak: stId === 'cerak',
         label: !enabled ? 'RADIO: OFF' : st.label,
+        lolaReady: decks.lola.audio?.readyState ?? 0,
+        cerakReady: decks.cerak.audio?.readyState ?? 0,
+        bass: Math.round(bassEnergy * 100) / 100,
+        beats: beatCount,
       };
     },
     /**

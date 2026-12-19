@@ -1,0 +1,22 @@
+# Git & repository metadata
+.git
+.github
+.gitignore
+.gitattributes
+
+# Cloudflare / local tooling
+.wrangler
+wrangler.jsonc
+wrangler.json
+wrangler.toml
+.assetsignore
+node_modules
+package.json
+package-lock.json
+
+# Docs & local dev scripts
+README.md
+start.ps1
+*.ps1
+.DS_Store
+Thumbs.db
