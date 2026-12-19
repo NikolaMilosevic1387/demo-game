@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no" />
+  <title>YUGO RUN: BEOGRAD — Stylized WebGPU Street Rally</title>
+  <link rel="icon" type="image/svg+xml" href="./assets/icon.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Anton&family=JetBrains+Mono:wght@700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles/riot-belgrade.css" />
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "./vendor/three/three.webgpu.js",
+      "three/webgpu": "./vendor/three/three.webgpu.js",
+      "three/tsl": "./vendor/three/three.tsl.js"
+    }
+  }
+  </script>
+</head>
+<body data-phase="title">
+  <!-- Full-viewport 3D WebGPU / WebGL2 Canvas -->
+  <div id="viewport">
+    <canvas id="gameCanvas"></canvas>
+    <div id="speechLayer" class="speech-layer" aria-hidden="true"></div>
+    <div id="musicNotesLayer" class="notes-layer" aria-hidden="true"></div>
+    <div class="vignette-overlay" aria-hidden="true"></div>
+  </div>
+
+  <!-- =========================================================
+       TITLE / HOME SCREEN OVERLAY (Live 3D Belgrade Grid behind)
+       ========================================================= -->
+  <section id="titleScreen" class="overlay-screen" aria-label="Yugo Run Beograd Home">
+    <header class="title-top">
+      <div class="brand-lockup">
+        <div class="brand-wordmark">
+          <span class="brand-main">YUGO RUN</span>
+          <span class="brand-tag">.BG</span>
+        </div>
+        <div class="stage-pill">BEOGRAD GP · FULL STREET LAP · 3.0 KM</div>
+      </div>
+
+      <div class="top-badges">
+        <span id="backendBadge" class="badge-chip badge-dark">INIT...</span>
+        <button id="soundToggleTitle" class="btn-torn btn-paper btn-sm" type="button" title="Toggle Audio">SFX: ON</button>
+      </div>
+    </header>
+
+    <div class="title-grid">
+      <!-- Left Column: Info, Best Lap, Paint/Spec Garage, Big PLAY CTA -->
+      <div class="title-left">
+        <!-- Personal Best / Sector Kings Card -->
+        <div class="card-dark torn-box pb-card">
+          <div class="card-header">
+            <span class="card-title">BEOGRAD TIME TRIAL</span>
+            <span class="card-sub">YUGO 45 · 3 SECTORS</span>
+          </div>
+          <div class="pb-row">
+            <div class="pb-block">
+              <span class="pb-label">BEST LAP</span>
+              <strong id="titleBestLap" class="mono-val">--:--.---</strong>
+            </div>
+            <div class="pb-sectors">
+              <div class="sec-mini"><span>S1</span><b id="titleBestS1">--.--</b></div>
+              <div class="sec-mini"><span>S2</span><b id="titleBestS2">--.--</b></div>
+              <div class="sec-mini"><span>S3</span><b id="titleBestS3">--.--</b></div>
+            </div>
+          </div>
+          <div class="route-strip">
+            TRG REPUBLIKE → TERAZIJE → SLAVIJA (GUŽVA!) → CERAK → BRANKOV MOST → KALDRMA → KALEMEGDAN
+          </div>
+        </div>
+
+        <!-- Quick Garage Card (Paint, Spec, Atmosphere) -->
+        <div class="card-dark torn-box garage-card">
+          <div class="garage-section">
+            <span class="garage-label">ZASTAVA PAINT</span>
+            <div id="paintSwatches" class="swatch-row"></div>
+          </div>
+
+          <div class="garage-row-2">
+            <div class="garage-section">
+              <span class="garage-label">ENGINE SPEC</span>
+              <div class="seg-group" id="specSelector">
+                <button type="button" class="seg-btn active" data-spec="rally">YUGO 45</button>
+                <button type="button" class="seg-btn" data-spec="stock">FABRIČKI 45</button>
+              </div>
+            </div>
+
+            <div class="garage-section">
+              <span class="garage-label">ATMOSPHERE</span>
+              <div class="seg-group" id="moodSelector">
+                <button type="button" class="seg-btn active" data-mood="golden">GOLDEN</button>
+                <button type="button" class="seg-btn" data-mood="midday">MIDDAY</button>
+                <button type="button" class="seg-btn" data-mood="dusk">DUSK</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="garage-row-2">
+            <div class="garage-section">
+              <span class="garage-label">ROOF / ACCENTS</span>
+              <div class="seg-group" id="roofSelector">
+                <button type="button" class="seg-btn active" data-roof="rally">FOG LAMPS</button>
+                <button type="button" class="seg-btn" data-roof="taxi">BG TAXI</button>
+                <button type="button" class="seg-btn" data-roof="clean">CLEAN</button>
+              </div>
+            </div>
+
+            <div class="garage-section">
+              <span class="garage-label">BEST GHOST</span>
+              <div class="seg-group" id="ghostSelector">
+                <button type="button" class="seg-btn active" data-ghost="on">GHOST ON</button>
+                <button type="button" class="seg-btn" data-ghost="off">OFF</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Giant Red Torn-Paper CTA -->
+        <button id="playBtn" class="btn-play torn-wide" type="button">
+          <span>DRIVE BELGRADE</span>
+          <span class="play-arrow">›</span>
+        </button>
+
+        <div class="controls-strip">
+          <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> DRIVE</span>
+          <span><kbd>SPACE</kbd> DRIFT</span>
+          <span><kbd>M</kbd> RADIO LOLA</span>
+          <span><kbd>C</kbd> CAM</span>
+          <span><kbd>R</kbd> RESTART</span>
+        </div>
+      </div>
+
+      <!-- Right Column: Stylized Belgrade Mini Circuit Map Preview -->
+      <div class="title-right">
+        <div class="card-paper torn-box map-preview-card">
+          <div class="map-card-top">
+            <span class="map-tag">CIRCUIT MAP</span>
+            <span class="map-len">3.0 KM · 1 LAP</span>
+          </div>
+          <canvas id="titleCircuitCanvas" width="260" height="240"></canvas>
+          <div class="map-legend">
+            <span><i class="dot dot-s1"></i>S1 CENTAR</span>
+            <span><i class="dot dot-s2"></i>S2 SLAVIJA/SAVA</span>
+            <span><i class="dot dot-s3"></i>S3 MOST/KALDRMA</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- =========================================================
+       IN-GAME RACING HUD (RallyRun Minimalist Zine Style)
+       ========================================================= -->
+  <section id="raceHud" class="hud-layer" aria-label="Race Telemetry">
+    <!-- Top-Left: Menu / Restart / Camera / Radio Lola Live Tuner -->
+    <div class="hud-top-left">
+      <button id="hudMenuBtn" class="btn-torn btn-paper" type="button">MENU</button>
+      <button id="hudRestartBtn" class="btn-torn btn-dark btn-sm" type="button" title="Restart Lap (R)">↺ R</button>
+      <button id="hudCamBtn" class="btn-torn btn-dark btn-sm" type="button" title="Switch Camera (C)">CAM</button>
+      <button id="hudRadioBtn" class="radio-pill torn-box" type="button" title="Switch Radio Station (M)">
+        <span class="eq-bars" id="hudEqBars"><i></i><i></i><i></i><i></i></span>
+        <span id="hudRadioText">RADIO LOLA · 90.2 FM</span>
+      </button>
+      <span id="hudFps" class="fps-pill">60 FPS · WebGPU</span>
+    </div>
+
+    <!-- Top-Center: Torn Paper Timer Card + Live Track-Ahead Radar -->
+    <div class="hud-top-center">
+      <div class="timer-card torn-box">
+        <div class="timer-brand">
+          <span>YUGO RUN</span><span class="brand-tag-xs">.BG</span>
+        </div>
+        <strong id="hudLapTime" class="lap-time mono-val">0:00.000</strong>
+        <div class="lap-meta">
+          <span class="lap-caption">LAP TIME</span>
+          <span id="hudDelta" class="delta-pill hidden">+0.00</span>
+        </div>
+        <div class="sector-bars">
+          <div id="secBar1" class="sec-bar"><span>S1</span></div>
+          <div id="secBar2" class="sec-bar"><span>S2</span></div>
+          <div id="secBar3" class="sec-bar"><span>S3</span></div>
+        </div>
+      </div>
+
+      <!-- Iconic RallyRun Upward-Facing Track-Ahead Corner Radar -->
+      <div class="radar-wrap">
+        <canvas id="trackAheadCanvas" width="180" height="144"></canvas>
+      </div>
+    </div>
+
+    <!-- Top-Right: Compact Circuit Progress + Landmark Callout -->
+    <div class="hud-top-right">
+      <div class="mini-circuit-box torn-box">
+        <canvas id="hudMiniMap" width="116" height="116"></canvas>
+        <div id="hudProgressPct" class="progress-pct mono-val">0%</div>
+      </div>
+    </div>
+
+    <!-- Center-Top Dynamic Landmark & Sector Split Toast -->
+    <div id="landmarkToast" class="landmark-toast hidden">
+      <span id="landmarkKicker" class="toast-kicker">BEOGRAD</span>
+      <strong id="landmarkName" class="toast-name">TRG REPUBLIKE</strong>
+    </div>
+
+    <!-- Center Countdown Traffic Lights -->
+    <div id="countdownOverlay" class="countdown-overlay hidden">
+      <div class="lights-rack torn-box">
+        <div id="light1" class="start-light"></div>
+        <div id="light2" class="start-light"></div>
+        <div id="light3" class="start-light"></div>
+      </div>
+      <div id="countdownText" class="countdown-text">READY</div>
+    </div>
+
+    <!-- Surface & Drift Indicator (Bottom-Left) -->
+    <div class="hud-bottom-left">
+      <div id="surfaceBadge" class="surface-badge torn-box">ASPHALT</div>
+      <div id="driftBadge" class="drift-badge torn-box hidden">DRIFT!</div>
+      <div id="wrongWayBadge" class="wrongway-badge torn-box hidden">WRONG WAY</div>
+    </div>
+
+    <!-- Bottom-Right: Circular Speedometer + RPM Bar + Gear Box -->
+    <div class="hud-bottom-right">
+      <div class="speedo-wrap">
+        <svg class="speedo-svg" viewBox="0 0 160 160" aria-hidden="true">
+          <circle cx="80" cy="80" r="72" class="speedo-bg" />
+          <path id="speedoArcBg" d="" class="speedo-track" />
+          <path id="speedoArcRed" d="" class="speedo-redzone" />
+          <path id="speedoArcFill" d="" class="speedo-fill" />
+          <g id="speedoTicks"></g>
+          <g id="speedoNeedleGroup" transform="rotate(-125 80 80)">
+            <polygon points="78,84 82,84 80,20" class="speedo-needle" />
+            <circle cx="80" cy="80" r="6" class="speedo-cap" />
+          </g>
+        </svg>
+        <div class="speedo-readout">
+          <strong id="hudSpeed" class="mono-val">0</strong>
+          <span>KM/H</span>
+        </div>
+      </div>
+
+      <div class="rpm-gear-row">
+        <div class="rpm-bar-track">
+          <div id="hudRpmFill" class="rpm-bar-fill"></div>
+        </div>
+        <div class="gear-box">
+          <span class="gear-lbl">GEAR</span>
+          <strong id="hudGear" class="gear-num mono-val">1</strong>
+        </div>
+      </div>
+    </div>
+
+    <!-- Mobile Touch Controls (shown only on coarse pointer / touch) -->
+    <div id="touchControls" class="touch-controls">
+      <div class="touch-left">
+        <button id="touchLeft" class="touch-btn" type="button">◀</button>
+        <button id="touchRight" class="touch-btn" type="button">▶</button>
+      </div>
+      <div class="touch-right">
+        <button id="touchHandbrake" class="touch-btn touch-hb" type="button">DRIFT</button>
+        <button id="touchBrake" class="touch-btn touch-brk" type="button">BRK</button>
+        <button id="touchGas" class="touch-btn touch-gas" type="button">GAS</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- =========================================================
+       LAP FINISH OVERLAY
+       ========================================================= -->
+  <section id="finishScreen" class="overlay-screen finish-screen hidden" aria-label="Lap Completed">
+    <div class="finish-card card-paper torn-box">
+      <div class="finish-kicker" id="finishBadge">LAP COMPLETE · BEOGRAD GP</div>
+      <h2 id="finishTime" class="finish-time mono-val">1:08.420</h2>
+      <div id="finishDelta" class="finish-delta">NEW PERSONAL BEST!</div>
+
+      <div class="finish-sectors">
+        <div class="finish-sec-box">
+          <span>SECTOR 1 · CENTAR</span>
+          <strong id="finS1" class="mono-val">22.100</strong>
+        </div>
+        <div class="finish-sec-box">
+          <span>SECTOR 2 · SLAVIJA / SAVA</span>
+          <strong id="finS2" class="mono-val">23.450</strong>
+        </div>
+        <div class="finish-sec-box">
+          <span>SECTOR 3 · MOST / KALEMEGDAN</span>
+          <strong id="finS3" class="mono-val">22.870</strong>
+        </div>
+      </div>
+
+      <div class="finish-stats">
+        <div><span>TOP SPEED</span><b id="finTopSpeed" class="mono-val">156 KM/H</b></div>
+        <div><span>MAX DRIFT</span><b id="finMaxDrift" class="mono-val">38°</b></div>
+        <div><span>SPEC</span><b id="finSpec">RALLY 45</b></div>
+      </div>
+
+      <div class="finish-actions">
+        <button id="finishRetryBtn" class="btn-play torn-wide" type="button">
+          <span>RACE AGAIN (R)</span>
+          <span class="play-arrow">›</span>
+        </button>
+        <button id="finishMenuBtn" class="btn-torn btn-dark" type="button">GARAGE / MENU</button>
+      </div>
+    </div>
+  </section>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
