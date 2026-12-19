@@ -1,39 +1,88 @@
 import { clamp } from '../utils/geo.js';
 
 /**
- * REAL LIVE BELGRADE RADIO & FFT BEAT ENGINE!
+ * REAL LIVE BELGRADE RADIO & SHUFFLED CRNI CERAK AUDIO ENGINE!
  *
- * Streams REAL live Serbian HTTPS radio stations (both verified 200 OK + CORS Access-Control-Allow-Origin: *):
- *  1. RADIO LOLA 90.2 FM BEOGRAD (Pravi domaći narodnjaci!):
- *     Primary:  https://streaming.tdiradio.com/radiolola.mp3
- *     Fallback: https://stream.radios.rs:9016/;*.mp3 (Radio S Narodni / Folk)
- *  2. CERAK RAP / TRAP (Pravi domaći rep & trep — auto-switches čim uđeš u CERAK!):
- *     Primary:  https://stream.radios.rs:9030/stream (Radio S Trap & Rap — domaći rep/trep!)
- *     Fallback: https://stream.radios.rs:9030/;
+ *  1. LIVE SERBIAN NARODNJACI STATIONS (All verified HTTP 200 + CORS Access-Control-Allow-Origin: *):
+ *     - RADIO LOLA · 90.2 FM   (https://streaming.tdiradio.com/radiolola.mp3)
+ *     - RADIO S NARODNI        (https://stream.radios.rs:9016/;*.mp3)
+ *     - RADIO S3 · FOLK        (https://stream.radios.rs:9006/stream)
+ *     - RADIO S3 NARODNA       (https://stream.radios.rs:9024/stream)
  *
- * Connects BOTH streams via WebAudio `MediaElementAudioSourceNode` -> `GainNode` (smooth crossfade!)
- * -> `AnalyserNode` (256-bin real-time FFT!) so the Yugo 45 suspension, headlights, EQ bars, and
- * floating ♪ ♫ comic notes physically bounce in EXACT SYNC with the REAL bass & kick drums playing live!
+ *  2. 20 REAL CRNI CERAK HITS (Direct HTTPS studio AAC with CORS *, Fisher-Yates shuffled — NEVER the same order!):
+ *     CC #1, CC #2, CC #3, CC #4, Dlan, Na Noge, Prva Klasa, Na Granici, Ko je Crni Cerak?,
+ *     Dan i Noć (ft. Coby), Slušaj Priču (ft. THCF), Motosport, Žrla Frla, Sloboda, 30CC,
+ *     Rolex, Čikago, Paris Flow #5, Dark Side, Viva La Geng!
+ *
+ * BOTH city folk radio AND Crni Cerak pass through a live 256-bin WebAudio AnalyserNode FFT
+ * so the Yugo 45 suspension, headlights, HUD EQ bars, and ♪ ♫ notes bounce to the REAL live bass!
  */
 
-const STATIONS = {
-  lola: {
-    id: 'lola',
-    label: 'RADIO LOLA · 90.2 FM',
-    urls: [
-      'https://streaming.tdiradio.com/radiolola.mp3',
-      'https://stream.radios.rs:9016/;*.mp3',
-    ],
-  },
-  cerak: {
-    id: 'cerak',
-    label: 'CERAK · DOMAĆI RAP/TRAP',
-    urls: [
-      'https://stream.radios.rs:9030/stream',
-      'https://stream.radios.rs:9030/;',
-    ],
-  },
-};
+const LOLA_STATIONS = [
+  { label: 'RADIO LOLA · 90.2 FM', url: 'https://streaming.tdiradio.com/radiolola.mp3' },
+  { label: 'RADIO S NARODNI',      url: 'https://stream.radios.rs:9016/;*.mp3' },
+  { label: 'RADIO S3 · FOLK',      url: 'https://stream.radios.rs:9006/stream' },
+  { label: 'RADIO S3 NARODNA',     url: 'https://stream.radios.rs:9024/stream' },
+];
+
+const CERAK_PLAYLIST = [
+  { label: 'CRNI CERAK · CC #2',        url: 'https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview116/v4/a7/62/d6/a762d68b-5921-cf7d-9449-0c1af7935ecd/mzaf_6588478297435717651.plus.aac.p.m4a' },
+  { label: 'CRNI CERAK · CC #1',        url: 'https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview221/v4/91/35/bf/9135bf41-efb0-7dff-231a-500f2d169bb4/mzaf_11904158578515614421.plus.aac.p.m4a' },
+  { label: 'CRNI CERAK · CC #3',        url: 'https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview211/v4/cd/28/80/cd2880ca-f641-acb6-b417-13e1c5cf34dc/mzaf_6824533953993433010.plus.aac.p.m4a' },
+  { label: 'CRNI CERAK · CC #4',        url: 'https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview211/v4/15/03/6e/15036eee-f383-9952-c476-45b0197249c4/mzaf_15500726684835135462.plus.aac.p.m4a' },
+  { label: 'CRNI CERAK · DLAN',         url: 'https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview221/v4/c3/3a/39/c33a395c-49ac-56a2-e93a-44c3ae460095/mzaf_12462627594800321163.plus.aac.p.m4a' },
+  { label: 'CRNI CERAK · NA NOGE',      url: 'https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview211/v4/3a/86/be/3a86be6e-c264-4d2b-bcfe-cbcea24090c4/mzaf_17964976103301829007.plus.aac.p.m4a' },
+  { label: 'CRNI CERAK · PRVA KLASA',   url: 'https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview221/v4/2b/46/7b/2b467b41-d0ab-025b-e2ab-fd3bcf6ec977/mzaf_14598054775485299022.plus.aac.p.m4a' },
+  { label: 'CRNI CERAK · NA GRANICI',   url: 'https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview211/v4/43/bb/e2/43bbe208-6da6-6846-eec9-4d808a6f46c0/mzaf_6508508111711146347.plus.aac.p.m4a' },
+  { label: 'CRNI CERAK · KO JE CC?',    url: 'https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview211/v4/2c/d1/30/2cd130f0-dfe0-b6e5-0798-3efbe2841a07/mzaf_14964129575912637341.plus.aac.p.m4a' },
+  { label: 'CRNI CERAK · DAN I NOĆ',    url: 'https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview221/v4/14/0b/e7/140be70a-5456-9ba6-a1fe-fd0cc23c2934/mzaf_13960451097983723360.plus.aac.p.m4a' },
+  { label: 'CRNI CERAK · SLUŠAJ PRIČU', url: 'https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview221/v4/ca/ce/00/cace002e-fac7-a84a-dee6-fcc7345e68df/mzaf_3809701332621527234.plus.aac.p.m4a' },
+  { label: 'CRNI CERAK · MOTOSPORT',    url: 'https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview221/v4/24/55/54/2455542f-7a73-6e97-6009-dc13f0240343/mzaf_5961836828289892405.plus.aac.p.m4a' },
+  { label: 'CRNI CERAK · ŽRLA FRLA',    url: 'https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview221/v4/bc/28/df/bc28df51-68b0-bdeb-2526-5a49e0552128/mzaf_4436644112224471256.plus.aac.p.m4a' },
+  { label: 'CRNI CERAK · SLOBODA',      url: 'https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview211/v4/f7/8a/fb/f78afb0b-f5b8-2e5d-04c0-a84a440e8d21/mzaf_16143026941366970071.plus.aac.p.m4a' },
+  { label: '30ZONA & CC · 30CC',        url: 'https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview221/v4/36/85/b5/3685b515-4a06-8828-468b-810975a66b71/mzaf_13830107680098098060.plus.aac.p.m4a' },
+  { label: 'DEVITO ft. CC · ROLEX',     url: 'https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview211/v4/f2/e3/ab/f2e3abd1-401c-62aa-ede1-238957c1a031/mzaf_8885195777360931815.plus.aac.p.m4a' },
+  { label: 'CC & INDIGO · ČIKAGO',      url: 'https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview211/v4/cf/c6/8f/cfc68ffb-dca9-fec3-6c65-a0fe28ba820a/mzaf_12479544587592834436.plus.aac.p.m4a' },
+  { label: 'CRNI CERAK · PARIS FLOW 5', url: 'https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview211/v4/3e/6a/27/3e6a276b-1b21-d2fb-37c9-42a419e4a293/mzaf_14394266989646589.plus.aac.p.m4a' },
+  { label: 'CRNI CERAK · DARK SIDE',    url: 'https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview221/v4/52/1b/22/521b220a-fbd3-104a-0d8c-40182afe4835/mzaf_10166177475429760727.plus.aac.p.m4a' },
+  { label: 'CRNI CERAK · VIVA LA GENG', url: 'https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview211/v4/9a/1f/52/9a1f524f-d987-8f68-c8f8-a87b2a9504c9/mzaf_14484649230447967793.plus.aac.p.m4a' },
+];
+
+const CERAK_FALLBACK_URL = 'https://stream.radios.rs:9030/stream';
+
+/**
+ * No-repeat Fisher-Yates Shuffle Bag: guarantees fresh random order on every cycle
+ * and never plays the same item twice in a row across bag boundaries!
+ */
+function createShuffleBag(count) {
+  let bag = [];
+  let lastIdx = -1;
+
+  const refill = () => {
+    bag = Array.from({ length: count }, (_, i) => i);
+    for (let i = bag.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      const tmp = bag[i];
+      bag[i] = bag[j];
+      bag[j] = tmp;
+    }
+    // Avoid immediate repeat across bag boundary
+    if (count > 1 && bag[bag.length - 1] === lastIdx) {
+      const swap = Math.floor(Math.random() * (count - 1));
+      const tmp = bag[bag.length - 1];
+      bag[bag.length - 1] = bag[swap];
+      bag[swap] = tmp;
+    }
+  };
+
+  return {
+    next() {
+      if (bag.length === 0) refill();
+      lastIdx = bag.pop();
+      return lastIdx;
+    },
+  };
+}
 
 export function createYugoRadio() {
   let ctx = null;
@@ -47,12 +96,21 @@ export function createYugoRadio() {
   let enabled = true;
   let sfxEnabled = true;
   let zoneMode = 'lola';     // 'lola' | 'cerak'
-  let manualStation = null;  // null = auto zone switch
+  let manualStation = null;  // null (auto) | 'lola' | 'cerak'
 
-  // Two persistent HTML5 <audio> decks so crossing into Cerak crossfades INSTANTLY without buffering lag!
+  // True random shuffle bags for BOTH Crni Cerak tracks AND Serbian Narodnjaci stations!
+  const cerakBag = createShuffleBag(CERAK_PLAYLIST.length);
+  const lolaBag = createShuffleBag(LOLA_STATIONS.length);
+
+  let lolaStationIdx = lolaBag.next();
+  let cerakTrackIdx = cerakBag.next();
+  let cerakFailedCount = 0;
+  let cerakUsingFallback = false;
+  let manualPressCount = 0;
+
   const decks = {
-    lola: { audio: null, gain: null, urlIdx: 0, playing: false, connected: false },
-    cerak: { audio: null, gain: null, urlIdx: 0, playing: false, connected: false },
+    lola: { audio: null, gain: null, playing: false, connected: false },
+    cerak: { audio: null, gain: null, playing: false, connected: false },
   };
 
   // Real-time FFT bass-transient detector state
@@ -65,28 +123,46 @@ export function createYugoRadio() {
 
   const activeStationId = () => manualStation || zoneMode;
 
-  function setupDeck(key) {
-    const d = decks[key];
-    const st = STATIONS[key];
+  function loadLolaStation(idx, autoPlay = false) {
+    const d = decks.lola;
+    lolaStationIdx = ((idx % LOLA_STATIONS.length) + LOLA_STATIONS.length) % LOLA_STATIONS.length;
+    if (!d.audio) return;
+    d.audio.src = LOLA_STATIONS[lolaStationIdx].url;
+    if (autoPlay && unlocked && enabled) {
+      d.audio.play().catch(() => {});
+    }
+  }
+
+  function loadCerakTrack(idx, autoPlay = false) {
+    const d = decks.cerak;
+    cerakTrackIdx = ((idx % CERAK_PLAYLIST.length) + CERAK_PLAYLIST.length) % CERAK_PLAYLIST.length;
+    cerakUsingFallback = false;
+    if (!d.audio) return;
+    d.audio.src = CERAK_PLAYLIST[cerakTrackIdx].url;
+    d.audio.currentTime = 0;
+    if (autoPlay && unlocked && enabled) {
+      d.audio.play().catch(() => {});
+    }
+  }
+
+  function setupLolaDeck() {
+    const d = decks.lola;
     const audio = new Audio();
     audio.crossOrigin = 'anonymous';
     audio.preload = 'none';
-    audio.src = st.urls[0];
+    audio.src = LOLA_STATIONS[lolaStationIdx].url;
     audio.volume = 1.0;
 
-    // Automatic fallback URL if primary stream hiccups
+    let failCount = 0;
     audio.addEventListener('error', () => {
-      if (d.urlIdx + 1 < st.urls.length) {
-        d.urlIdx++;
-        audio.src = st.urls[d.urlIdx];
-        if (unlocked && enabled) {
-          audio.play().catch(() => {});
-        }
+      failCount++;
+      if (failCount <= LOLA_STATIONS.length) {
+        loadLolaStation(lolaBag.next(), unlocked && enabled && activeStationId() === 'lola');
       }
     });
 
     const gain = ctx.createGain();
-    gain.gain.value = key === activeStationId() ? 1.0 : 0.0;
+    gain.gain.value = activeStationId() === 'lola' ? 1.0 : 0.0;
 
     try {
       const srcNode = ctx.createMediaElementSource(audio);
@@ -94,7 +170,51 @@ export function createYugoRadio() {
       gain.connect(analyser);
       d.connected = true;
     } catch (err) {
-      console.warn('WebAudio MediaElementSource fallback for', key, err);
+      console.warn('WebAudio MediaElementSource fallback for lola:', err);
+    }
+
+    d.audio = audio;
+    d.gain = gain;
+  }
+
+  function setupCerakDeck() {
+    const d = decks.cerak;
+    const audio = new Audio();
+    audio.crossOrigin = 'anonymous';
+    audio.preload = 'metadata';
+    audio.src = CERAK_PLAYLIST[cerakTrackIdx].url;
+    audio.volume = 1.0;
+
+    // Seamless SHUFFLED Crni Cerak playlist: randomly picks a fresh track every time one ends!
+    audio.addEventListener('ended', () => {
+      if (enabled && activeStationId() === 'cerak' && !cerakUsingFallback) {
+        loadCerakTrack(cerakBag.next(), true);
+      }
+    });
+
+    audio.addEventListener('error', () => {
+      cerakFailedCount++;
+      if (cerakFailedCount < 5) {
+        loadCerakTrack(cerakBag.next(), enabled && activeStationId() === 'cerak');
+      } else if (!cerakUsingFallback) {
+        cerakUsingFallback = true;
+        audio.src = CERAK_FALLBACK_URL;
+        if (unlocked && enabled && activeStationId() === 'cerak') {
+          audio.play().catch(() => {});
+        }
+      }
+    });
+
+    const gain = ctx.createGain();
+    gain.gain.value = activeStationId() === 'cerak' ? 1.0 : 0.0;
+
+    try {
+      const srcNode = ctx.createMediaElementSource(audio);
+      srcNode.connect(gain);
+      gain.connect(analyser);
+      d.connected = true;
+    } catch (err) {
+      console.warn('WebAudio MediaElementSource fallback for cerak:', err);
     }
 
     d.audio = audio;
@@ -112,26 +232,25 @@ export function createYugoRadio() {
     }
   }
 
-  function applyCrossfade(fadeSec = 0.45) {
+  function applyCrossfade(fadeSec = 0.4) {
     if (!unlocked || !ctx) return;
     const now = ctx.currentTime;
     const target = activeStationId();
 
     masterRadioGain.gain.cancelScheduledValues(now);
-    masterRadioGain.gain.setTargetAtTime(enabled ? 0.58 : 0.0, now, 0.08);
+    masterRadioGain.gain.setTargetAtTime(enabled ? 0.62 : 0.0, now, 0.08);
 
     for (const key of ['lola', 'cerak']) {
       const d = decks[key];
       if (!d.gain) continue;
       const on = enabled && key === target;
       d.gain.gain.cancelScheduledValues(now);
-      d.gain.gain.setTargetAtTime(on ? 1.0 : 0.0, now, fadeSec * 0.35);
+      d.gain.gain.setTargetAtTime(on ? (key === 'cerak' ? 1.12 : 1.0) : 0.0, now, fadeSec * 0.35);
       if (on) {
         startDeckPlayback(key);
       } else if (d.audio && !d.audio.paused) {
-        // Pause inactive stream after fade completes so only 1 live stream decodes at a time (60 FPS!)
         setTimeout(() => {
-          if (activeStationId() !== key && d.audio && !d.audio.paused) {
+          if ((!enabled || activeStationId() !== key) && d.audio && !d.audio.paused) {
             d.audio.pause();
           }
         }, 420);
@@ -150,14 +269,13 @@ export function createYugoRadio() {
 
     ctx = new AudioCtx();
 
-    // Shared real-time FFT AnalyserNode for live bass beat detection!
     analyser = ctx.createAnalyser();
     analyser.fftSize = 256;
     analyser.smoothingTimeConstant = 0.65;
     freqData = new Uint8Array(analyser.frequencyBinCount);
 
     masterRadioGain = ctx.createGain();
-    masterRadioGain.gain.value = enabled ? 0.58 : 0.0;
+    masterRadioGain.gain.value = enabled ? 0.62 : 0.0;
     analyser.connect(masterRadioGain);
     masterRadioGain.connect(ctx.destination);
 
@@ -165,14 +283,13 @@ export function createYugoRadio() {
     sfxGain.gain.value = sfxEnabled ? 0.38 : 0.0;
     sfxGain.connect(ctx.destination);
 
-    // Noise buffer for pothole suspension clanks
     const len = ctx.sampleRate;
     noiseBuf = ctx.createBuffer(1, len, ctx.sampleRate);
     const arr = noiseBuf.getChannelData(0);
     for (let i = 0; i < len; i++) arr[i] = Math.random() * 2 - 1;
 
-    setupDeck('lola');
-    setupDeck('cerak');
+    setupLolaDeck();
+    setupCerakDeck();
     unlocked = true;
 
     applyCrossfade(0.4);
@@ -182,8 +299,10 @@ export function createYugoRadio() {
   function playTaxiHorn() {
     if (!unlocked || !sfxEnabled || !ctx) return;
     const now = ctx.currentTime;
-    for (const off of [0, 0.17]) {
-      for (const freq of [405, 510]) {
+    // Slight random pitch variance so every Belgrade taxi horn has its own character!
+    const detune = 0.92 + Math.random() * 0.16;
+    for (const off of [0, 0.16 + Math.random() * 0.04]) {
+      for (const freq of [405 * detune, 510 * detune]) {
         const o = ctx.createOscillator();
         const g = ctx.createGain();
         o.type = 'sawtooth';
@@ -205,7 +324,8 @@ export function createYugoRadio() {
   function playBusHorn() {
     if (!unlocked || !sfxEnabled || !ctx) return;
     const now = ctx.currentTime;
-    for (const freq of [175, 222]) {
+    const detune = 0.93 + Math.random() * 0.14;
+    for (const freq of [175 * detune, 222 * detune]) {
       const o = ctx.createOscillator();
       const g = ctx.createGain();
       o.type = 'sawtooth';
@@ -226,11 +346,12 @@ export function createYugoRadio() {
   function playScooterBell() {
     if (!unlocked || !sfxEnabled || !ctx) return;
     const now = ctx.currentTime;
+    const base = 790 + Math.random() * 180;
     for (const off of [0, 0.09]) {
       const o = ctx.createOscillator();
       const g = ctx.createGain();
       o.type = 'square';
-      o.frequency.setValueAtTime(860 + off * 400, now + off);
+      o.frequency.setValueAtTime(base + off * 400, now + off);
       g.gain.setValueAtTime(0.10, now + off);
       g.gain.exponentialRampToValueAtTime(0.001, now + off + 0.07);
       o.connect(g);
@@ -246,8 +367,8 @@ export function createYugoRadio() {
     const o = ctx.createOscillator();
     const g = ctx.createGain();
     o.type = 'triangle';
-    o.frequency.setValueAtTime(145, now);
-    o.frequency.exponentialRampToValueAtTime(34, now + 0.16);
+    o.frequency.setValueAtTime(135 + Math.random() * 25, now);
+    o.frequency.exponentialRampToValueAtTime(32, now + 0.16);
     g.gain.setValueAtTime(0.55, now);
     g.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
     o.connect(g);
@@ -259,7 +380,7 @@ export function createYugoRadio() {
     src.buffer = noiseBuf;
     const f = ctx.createBiquadFilter();
     f.type = 'bandpass';
-    f.frequency.value = 480;
+    f.frequency.value = 460 + Math.random() * 90;
     const ng = ctx.createGain();
     ng.gain.setValueAtTime(0.32, now);
     ng.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
@@ -272,6 +393,18 @@ export function createYugoRadio() {
 
   return {
     unlock,
+    /**
+     * Picks a brand-new random Crni Cerak song & random live Serbian Narodnjaci station
+     * on each new race / restart so every run feels completely fresh!
+     */
+    shuffleForNewRun() {
+      manualStation = null;
+      manualPressCount = 0;
+      zoneMode = 'lola';
+      loadCerakTrack(cerakBag.next(), false);
+      loadLolaStation(lolaBag.next(), unlocked && enabled);
+      applyCrossfade(0.35);
+    },
     setEnabled(val) {
       enabled = !!val;
       applyCrossfade(0.25);
@@ -288,60 +421,94 @@ export function createYugoRadio() {
       this.setEnabled(!enabled);
       return enabled;
     },
+    /**
+     * Press M or click Radio HUD pill to shuffle/skip stations & tracks!
+     *  - Outside Cerak: switches live narodnjaci -> random Crni Cerak -> next random Crni Cerak -> OFF
+     *  - Inside Cerak: skips through random Crni Cerak bangers -> live narodnjaci -> OFF
+     */
     cycleStation() {
       unlock();
       if (!enabled) {
         enabled = true;
         manualStation = null;
-      } else if (manualStation === null) {
-        manualStation = zoneMode === 'lola' ? 'cerak' : 'lola';
-      } else if (manualStation === 'cerak') {
-        manualStation = 'lola';
+        manualPressCount = 0;
+        if (zoneMode === 'cerak') loadCerakTrack(cerakBag.next(), true);
+        else loadLolaStation(lolaBag.next(), true);
       } else {
-        enabled = false;
-        manualStation = null;
+        manualPressCount++;
+        if (activeStationId() === 'lola') {
+          if (manualPressCount === 1) {
+            // Switch to another live Serbian narodnjaci station first!
+            manualStation = 'lola';
+            loadLolaStation(lolaBag.next(), true);
+          } else {
+            // Then jump straight into a random Crni Cerak track!
+            manualStation = 'cerak';
+            loadCerakTrack(cerakBag.next(), true);
+          }
+        } else if (manualPressCount < 5) {
+          // Skip to another RANDOM Crni Cerak track from the 20-track shuffle bag!
+          manualStation = 'cerak';
+          loadCerakTrack(cerakBag.next(), true);
+        } else if (manualPressCount === 5) {
+          manualStation = 'lola';
+          loadLolaStation(lolaBag.next(), true);
+        } else {
+          enabled = false;
+          manualStation = null;
+          manualPressCount = 0;
+        }
       }
-      applyCrossfade(0.35);
+      applyCrossfade(0.3);
       return this.getStationInfo();
     },
     setZone(isCerak) {
       const next = isCerak ? 'cerak' : 'lola';
       if (next !== zoneMode) {
         zoneMode = next;
-        manualStation = null; // Always auto-switch when crossing Cerak border!
-        applyCrossfade(0.45);
+        manualStation = null;
+        manualPressCount = 0;
+        // Every time you cross into Cerak, cue a FRESH random Crni Cerak banger!
+        if (next === 'cerak') {
+          loadCerakTrack(cerakBag.next(), true);
+        }
+        applyCrossfade(0.42);
         return true;
       }
       return false;
     },
     getStationInfo() {
       const stId = activeStationId();
-      const st = STATIONS[stId];
+      let label = 'RADIO: OFF';
+      if (enabled) {
+        if (stId === 'cerak') {
+          label = cerakUsingFallback ? 'CERAK · RAP/TRAP LIVE' : CERAK_PLAYLIST[cerakTrackIdx].label;
+        } else {
+          label = LOLA_STATIONS[lolaStationIdx].label;
+        }
+      }
       return {
         enabled,
         id: stId,
         isCerak: stId === 'cerak',
-        label: !enabled ? 'RADIO: OFF' : st.label,
+        label,
+        lolaStationIdx,
+        cerakTrackIdx,
+        cerakTotal: CERAK_PLAYLIST.length,
+        usingFallback: cerakUsingFallback,
         lolaReady: decks.lola.audio?.readyState ?? 0,
         cerakReady: decks.cerak.audio?.readyState ?? 0,
+        cerakPaused: decks.cerak.audio?.paused ?? true,
+        cerakTime: Math.round((decks.cerak.audio?.currentTime ?? 0) * 10) / 10,
         bass: Math.round(bassEnergy * 100) / 100,
         beats: beatCount,
       };
     },
-    /**
-     * Reads REAL live FFT frequency spectrum from Radio Lola / Radio S Trap & Rap
-     * to pump the Yugo 45 suspension & pop ♪ ♫ comic notes in sync with the REAL bass!
-     */
     updateVisualBeat(dt) {
       const isCerak = activeStationId() === 'cerak';
 
       if (unlocked && enabled && analyser && freqData) {
         analyser.getByteFrequencyData(freqData);
-        // At 44.1/48 kHz & fftSize=256, each bin is ~180 Hz:
-        // Bins 0..2 = Sub-bass & Kick (0 - 540 Hz)
-        // Bins 3..7 = Low-mids / Harmonika / Vocals
-        // Bins 8..18 = Mids
-        // Bins 19..42 = Highs / Hi-hats
         const b0 = (freqData[0] + freqData[1] + freqData[2]) / (3 * 255);
         const b1 = (freqData[3] + freqData[4] + freqData[5] + freqData[6]) / (4 * 255);
         const b2 = (freqData[8] + freqData[10] + freqData[12] + freqData[14]) / (4 * 255);
@@ -350,17 +517,16 @@ export function createYugoRadio() {
         const hasRealSignal = (b0 + b1 + b2) > 0.03;
 
         if (hasRealSignal) {
-          eqBars[0] = clamp(b0 * 1.18, 0.12, 1.0);
-          eqBars[1] = clamp(b1 * 1.25, 0.12, 1.0);
-          eqBars[2] = clamp(b2 * 1.35, 0.12, 1.0);
-          eqBars[3] = clamp(b3 * 1.65, 0.12, 1.0);
+          eqBars[0] = clamp(b0 * 1.22, 0.14, 1.0);
+          eqBars[1] = clamp(b1 * 1.28, 0.14, 1.0);
+          eqBars[2] = clamp(b2 * 1.36, 0.14, 1.0);
+          eqBars[3] = clamp(b3 * 1.68, 0.14, 1.0);
 
-          // Bass transient flux detector: detects actual kick / 808 hits cleanly!
-          rollingBass = rollingBass * 0.92 + b0 * 0.08;
-          const flux = Math.max(0, b0 - rollingBass * 1.06);
+          rollingBass = rollingBass * 0.91 + b0 * 0.09;
+          const flux = Math.max(0, b0 - rollingBass * 1.05);
           const nowMs = performance.now();
 
-          if (flux > 0.045 && b0 > 0.34 && nowMs - lastBeatMs > 230) {
+          if (flux > 0.04 && b0 > 0.32 && nowMs - lastBeatMs > 220) {
             lastBeatMs = nowMs;
             beatCount++;
             beatPulse = 1.0;
@@ -368,11 +534,9 @@ export function createYugoRadio() {
             beatPulse *= Math.exp(-dt * 9.0);
           }
 
-          // Smooth reactive bass energy driving the Yugo 45 suspension bounce!
-          const targetBass = clamp((b0 * 0.65 + flux * 3.8) * (isCerak ? 1.35 : 1.05), 0, 1.45);
+          const targetBass = clamp((b0 * 0.68 + flux * 4.0) * (isCerak ? 1.38 : 1.08), 0, 1.48);
           bassEnergy += (targetBass - bassEnergy) * clamp(dt * 18, 0, 1);
         } else {
-          // Stream still buffering for 0.5s -> gentle decay
           beatPulse *= Math.exp(-dt * 6.0);
           bassEnergy *= Math.exp(-dt * 6.0);
           for (let i = 0; i < 4; i++) eqBars[i] = 0.18 + Math.sin(performance.now() * 0.006 + i) * 0.08;
@@ -385,7 +549,7 @@ export function createYugoRadio() {
 
       return {
         beatPulse: enabled ? clamp(beatPulse, 0, 1) : 0,
-        bassEnergy: enabled ? clamp(bassEnergy, 0, 1.45) : 0,
+        bassEnergy: enabled ? clamp(bassEnergy, 0, 1.48) : 0,
         beatCount,
         isCerak,
         enabled,

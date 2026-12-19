@@ -216,21 +216,30 @@ export function createYugoAudio() {
       engFilter.frequency.setTargetAtTime(220 + rpm * 1350 * load, now, 0.04);
       engGain.gain.setTargetAtTime(0.16 + load * 0.14, now, 0.05);
 
-      // Tire screech on drift / handbrake
+      // Tire screech on asphalt, granular crunch on Kaldrma, loose gravel spray on Košutnjak Off-Road!
       const slipAmt = clamp(
         (state.driftIntensity * 0.95 + (state.handbrake && state.speed > 6 ? 0.55 : 0)) * clamp(state.speed / 14, 0, 1),
         0,
         1
       );
       const isKaldrma = state.surface === 'kaldrma';
-      screechFilter.frequency.setTargetAtTime(isKaldrma ? 620 + slipAmt * 380 : 1420 + slipAmt * 620, now, 0.04);
-      screechFilter.Q.setTargetAtTime(isKaldrma ? 1.8 : 6.0, now, 0.05);
-      screechGain.gain.setTargetAtTime(slipAmt * (isKaldrma ? 0.22 : 0.18), now, 0.04);
+      const isDirt = state.surface === 'dirt';
+      screechFilter.frequency.setTargetAtTime(
+        isDirt ? 460 + slipAmt * 310 : isKaldrma ? 620 + slipAmt * 380 : 1420 + slipAmt * 620,
+        now,
+        0.04
+      );
+      screechFilter.Q.setTargetAtTime(isDirt ? 1.25 : isKaldrma ? 1.8 : 6.0, now, 0.05);
+      screechGain.gain.setTargetAtTime(slipAmt * (isDirt ? 0.26 : isKaldrma ? 0.22 : 0.18), now, 0.04);
 
-      // Road rolling noise (extra crunchy cobblestone rattle on Kosancicev Venac kaldrma!)
+      // Road rolling noise (deep gravel rumble on Košutnjak dirt, cobblestone rattle on Kaldrma!)
       const spdFrac = clamp(state.speed / 42, 0, 1);
-      roadFilter.frequency.setTargetAtTime(isKaldrma ? 155 + spdFrac * 180 : 280 + spdFrac * 240, now, 0.06);
-      roadGain.gain.setTargetAtTime(spdFrac * (isKaldrma ? 0.24 : 0.07), now, 0.06);
+      roadFilter.frequency.setTargetAtTime(
+        isDirt ? 130 + spdFrac * 145 : isKaldrma ? 155 + spdFrac * 180 : 280 + spdFrac * 240,
+        now,
+        0.06
+      );
+      roadGain.gain.setTargetAtTime(spdFrac * (isDirt ? 0.28 : isKaldrma ? 0.24 : 0.07), now, 0.06);
     },
   };
 }

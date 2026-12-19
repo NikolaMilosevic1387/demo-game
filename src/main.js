@@ -19,15 +19,24 @@ import { clamp } from './utils/geo.js';
 async function boot() {
   const canvas = document.getElementById('gameCanvas');
 
-  // 1. Scene & Camera
+  // 1. Scene & Camera (3600m far clip so real 1:1 Belgrade skyline — Hram, Kula Beograd, Genex, Ada Bridge — shines!)
   const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(56, window.innerWidth / window.innerHeight, 0.35, 1650);
+  const camera = new THREE.PerspectiveCamera(56, window.innerWidth / window.innerHeight, 0.35, 3600);
 
   // 2. Renderer (Three.js r187 WebGPURenderer + automatic WebGL2 fallback + TSL Ink Outline Pipeline!)
   const gfx = await createGameRenderer(canvas, scene, camera);
 
-  // 3. Belgrade Full-Lap Track (~3.3 km closed street circuit)
-  const track = createBelgradeTrack();
+  // 3. Load Real OpenStreetMap Belgrade City Layout (1,786 streets, 6,211 extruded buildings, Sava+Danube rivers, 63 parks!)
+  let cityData = null;
+  try {
+    const resp = await fetch('./src/data/belgradeCityData.json');
+    if (resp.ok) cityData = await resp.json();
+  } catch (err) {
+    console.warn('Could not load belgradeCityData.json, falling back to GP track only:', err);
+  }
+
+  // 4. Real 1:1 GPS Belgrade Track & Street Grid (~10.8 km closed circuit + full Free Roam city)
+  const track = createBelgradeTrack(cityData);
   const trackScene = buildBelgradeTrackScene(track);
   scene.add(trackScene.group);
 
@@ -62,9 +71,9 @@ async function boot() {
       radio.playScooterBell();
       hud.showLandmarkToast(brand === 'wolt' ? 'WOLT DOSTAVA 🛵' : 'GLOVO DOSTAVA 🛵', txt, 1900);
     },
-    onPotholeHit: () => {
+    onPotholeHit: (msg) => {
       radio.playPotholeThud();
-      hud.showLandmarkToast('RUPA NA PUTU!', 'ODOŠE AMORTIZERI!', 1300);
+      hud.showLandmarkToast('RUPA NA PUTU!', msg || 'ODOŠE AMORTIZERI!', 1300);
     },
     onVehicleBump: (kind) => {
       audio.playImpact(kind === 'bus' ? 0.9 : 0.6);
@@ -109,16 +118,34 @@ async function boot() {
   });
 
   // 9. HUD & Garage Bindings
+  let driveMode = 'race'; // 'race' | 'freeroam'
+  let runCount = 0;
   const startCountdown = () => {
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     audio.unlock();
     radio.unlock();
+    if (runCount > 0) {
+      radio.shuffleForNewRun();
+    }
+    runCount++;
+    const isFree = driveMode === 'freeroam';
+    document.body.dataset.mode = driveMode;
+    physics.setFreeRoam(isFree);
+    trackScene.setFreeRoam(isFree);
     physics.resetToStart();
     traffic.reset();
+    props.reset?.();
     vfx.reset();
     ghostMgr.startRecording();
     hud.resetSectorBars();
     camRig.snapToCar(physics.state);
+    if (isFree) {
+      phase = 'race';
+      physics.startRace();
+      hud.setPhase('race');
+      hud.showLandmarkToast('SLOBODNA VOŽNJA · 1:1 BEOGRAD', 'SVE ULICE SU OTVORENE!', 2800);
+      return;
+    }
     phase = 'countdown';
     countdownTimer = 0;
     lastCountdownStage = '';
@@ -164,6 +191,12 @@ async function boot() {
     },
     onRoofChange: (mode) => yugo.setRoofMode(mode),
     onGhostToggle: (on) => ghostMgr.setEnabled(on),
+    onModeChange: (mode) => {
+      driveMode = mode === 'freeroam' ? 'freeroam' : 'race';
+      document.body.dataset.mode = driveMode;
+      trackScene.setFreeRoam(driveMode === 'freeroam');
+      physics.setFreeRoam(driveMode === 'freeroam');
+    },
     onSoundToggle: () => {
       audio.unlock();
       radio.unlock();
@@ -219,16 +252,44 @@ async function boot() {
     get trackLength() { return track.totalLength; },
     get slavijaRange() { return track.slavijaRange; },
     get cerakRange() { return track.cerakRange; },
+    get kosutnjakRange() { return track.kosutnjakRange; },
     get radio() { return radio.getStationInfo(); },
+    get trafficSnapshot() { return traffic.getSnapshot(); },
     get state() { return physics.state; },
+    get cityStats() {
+      return {
+        roads: cityData?.roads?.length || 0,
+        buildings: cityData?.buildings?.length || 0,
+        intersections: cityData?.intersections?.length || 0,
+        parks: cityData?.parks?.length || 0,
+        trackLenM: Math.round(track.totalLength),
+      };
+    },
+    setDriveMode(mode) {
+      driveMode = mode === 'freeroam' ? 'freeroam' : 'race';
+      document.body.dataset.mode = driveMode;
+      trackScene.setFreeRoam(driveMode === 'freeroam');
+      physics.setFreeRoam(driveMode === 'freeroam');
+    },
     startRace: startCountdown,
     setInspectCam(angOffset, dist, height) {
       customDebugCam = angOffset === null ? null : { angOffset, dist, height };
     },
+    teleportToXZ(x, z, yaw = 0) {
+      const st = track.queryCityStreet(x, z);
+      const y = st ? track.getRoadSurfaceHeight(x, z, st.br) + 0.12 : track.getTerrainHeight(x, z);
+      physics.state.x = x;
+      physics.state.y = y;
+      physics.state.z = z;
+      physics.state.yaw = yaw;
+      physics.state.vx = 0;
+      physics.state.vz = 0;
+      camRig.snapToCar(physics.state);
+    },
     teleportToS(sVal) {
       const pt = track.sampleAt(sVal);
       physics.state.x = pt.x;
-      physics.state.y = pt.y;
+      physics.state.y = pt.y + 0.18 + Math.abs(pt.slope || 0) * 0.45;
       physics.state.z = pt.z;
       physics.state.yaw = pt.yaw;
       physics.state.vx = 0;
@@ -313,13 +374,16 @@ async function boot() {
 
     const st = physics.state;
 
-    // Auto-switch LIVE Radio Lola 90.2 FM <-> LIVE Cerak Domaći Rap/Trap upon entering/exiting Cerak!
-    const inCerak = st.s >= track.cerakRange.start && st.s <= track.cerakRange.end;
-    if (radio.setZone(inCerak) && phase === 'race') {
-      if (inCerak) {
-        hud.showLandmarkToast('🔥 ULAZIŠ NA CERAK!', 'LIVE DOMAĆI RAP / TRAP · 808', 2600);
+    // Auto-switch live Serbian Narodnjaci <-> Shuffled REAL Crni Cerak across Novi Beograd / Staza Ušće!
+    const inNbgZone = driveMode === 'freeroam'
+      ? st.x < -1250
+      : (st.s >= track.nbgRange.start && st.s <= track.nbgRange.end);
+    if (radio.setZone(inNbgZone) && phase === 'race') {
+      const info = radio.getStationInfo();
+      if (inNbgZone) {
+        hud.showLandmarkToast('🔥 NOVI BEOGRAD · STAZA UŠĆE!', info.label, 2800);
       } else {
-        hud.showLandmarkToast('📻 IZLAZ SA CERAKA', 'LIVE RADIO LOLA · 90.2 FM', 1800);
+        hud.showLandmarkToast('📻 NAZAD U STARI GRAD', info.label, 1800);
       }
     }
 

@@ -59,6 +59,8 @@ const CAR_SPECS = {
 export function createYugoPhysics(track, events = {}) {
   let specKey = 'rally';
   let spec = CAR_SPECS.rally;
+  let freeRoam = false;
+  let lastFreeStreet = '';
 
   const state = {
     x: 0,
@@ -107,11 +109,11 @@ export function createYugoPhysics(track, events = {}) {
   };
 
   function resetToStart() {
-    const startS = track.wrapS(track.totalLength - 8.0);
+    const startS = track.wrapS(track.totalLength - 22.0); // Open Trg Republike square facing Kolarčeva & Palata Albanija!
     const pt = track.sampleAt(startS);
 
     state.x = pt.x;
-    state.y = pt.y;
+    state.y = pt.y + 0.18 + Math.abs(pt.slope || 0) * 0.45;
     state.z = pt.z;
     state.vx = 0;
     state.vz = 0;
@@ -145,7 +147,7 @@ export function createYugoPhysics(track, events = {}) {
 
     state.s = startS;
     state.prevS = startS;
-    state.totalProgress = -8.0;
+    state.totalProgress = -22.0;
     state.sector = 1;
     state.passedS1 = false;
     state.passedS2 = false;
@@ -180,12 +182,27 @@ export function createYugoPhysics(track, events = {}) {
     state.steerInput = lerp(state.steerInput, rawSteer, clamp(steerSmooth * dt, 0, 1));
     state.steerAngle = state.steerInput * 0.56;
 
-    // 2. Track surface & elevation lookup
-    const proj = track.projectPoint(state.x, state.z, state.s);
-    const surfProps = SURFACE_PROPS[proj.surface] || SURFACE_PROPS.asphalt;
-    state.surface = proj.surface;
+    // 2. Track surface & elevation lookup (GP Circuit vs Full Belgrade Free Roam!)
+    const proj = track.projectPoint(state.x, state.z, freeRoam ? null : state.s);
+    const citySt = freeRoam ? track.queryCityStreet(state.x, state.z) : null;
+    const onGpCorridor = proj.dist < proj.roadHalfWidth + 4.5;
 
-    if (proj.zone !== state.zone && state.racing) {
+    let activeSurf = proj.surface;
+    if (freeRoam && !onGpCorridor && citySt) {
+      activeSurf = citySt.br ? 'bridge' : citySt.kb ? 'kaldrma' : citySt.tr ? 'tram' : 'asphalt';
+    }
+    const surfProps = SURFACE_PROPS[activeSurf] || SURFACE_PROPS.asphalt;
+    state.surface = activeSurf;
+
+    if (freeRoam) {
+      const stName = (citySt && citySt.name) ? citySt.name.toUpperCase() : (onGpCorridor ? (proj.street || proj.zone).toUpperCase() : '');
+      if (stName && stName !== lastFreeStreet && state.racing) {
+        lastFreeStreet = stName;
+        state.zone = stName;
+        state.kicker = citySt?.br ? 'MOST PREKO SAVE' : 'SLOBODNA VOŽNJA · BEOGRAD';
+        events.onZoneChange?.(stName, state.kicker);
+      }
+    } else if (proj.zone !== state.zone && state.racing) {
       state.zone = proj.zone;
       state.kicker = proj.kicker;
       events.onZoneChange?.(proj.zone, proj.kicker);
@@ -227,8 +244,10 @@ export function createYugoPhysics(track, events = {}) {
     const dirAlign = fwdX0 * proj.tanX + fwdZ0 * proj.tanZ;
     const gradeAccel = -proj.slope * 5.2 * dirAlign;
 
-    // Surface lateral grip multiplier (kaldrma cobblestones feel playfully loose!)
-    const surfGripMul = proj.surface === 'kaldrma' ? 0.62 : proj.surface === 'tram' ? 0.90 : 1.0;
+    // Surface lateral grip multiplier
+    const isDirt = activeSurf === 'dirt';
+    const surfGripMul = isDirt ? 0.46 : activeSurf === 'kaldrma' ? 0.64 : activeSurf === 'tram' ? 0.90 : 1.0;
+    const effMaxSlip = isDirt ? spec.maxSlipRad * 1.16 : spec.maxSlipRad;
 
     const prevFwd = state.forwardSpeed;
     const prevLat = state.lateralSpeed;
@@ -249,11 +268,12 @@ export function createYugoPhysics(track, events = {}) {
       const slipRad = curSpeed > 4 ? Math.atan2(vLat, Math.max(Math.abs(vFwd), 2.5)) : 0;
       const absSlip = Math.abs(slipRad);
 
-      // Determine drift state (Handbrake OR sustained high-speed hard slide OR kaldrma flick)
+      // Determine drift state (Handbrake OR sustained slide OR Košutnjak dirt rally flick OR kaldrma flick)
       const wantDrift =
-        curSpeed > 11 &&
+        curSpeed > 10 &&
         (state.handbrake ||
-          absSlip > 0.22 ||
+          absSlip > 0.21 ||
+          (isDirt && Math.abs(state.steerInput) > 0.42 && curSpeed > 12) ||
           (proj.surface === 'kaldrma' && Math.abs(state.steerInput) > 0.72 && curSpeed > 18));
       state.drifting = wantDrift;
 
@@ -261,7 +281,7 @@ export function createYugoPhysics(track, events = {}) {
       const spdTurnFactor = clamp(curSpeed / 7.5, 0, 1);
       const highSpdBlend = clamp((curSpeed - 12) / (spec.topSpeed - 12), 0, 1);
       const baseTurnRate = lerp(spec.lowSpeedTurnRate, spec.highSpeedTurnRate, highSpdBlend * 0.85);
-      const driftBoost = state.handbrake ? spec.driftTurnBoost : wantDrift ? 1.18 : 1.0;
+      const driftBoost = state.handbrake ? spec.driftTurnBoost : isDirt && wantDrift ? 1.22 : wantDrift ? 1.18 : 1.0;
 
       // Reverse flips steering sign cleanly
       const dirSign = vFwd < -0.5 ? -1 : 1;
@@ -269,11 +289,11 @@ export function createYugoPhysics(track, events = {}) {
       // steerInput > 0 (RIGHT) -> negative yawRate (clockwise around +Y)
       let targetYawRate = -state.steerInput * baseTurnRate * driftBoost * spdTurnFactor * dirSign;
 
-      // Smart slip-angle stabilization: if sliding near maxSlipRad and steering deeper into slide,
-      // smoothly cushion extra yaw so the Yugo locks into an iconic controllable 30-42 deg drift!
+      // Smart slip-angle stabilization: if sliding near effMaxSlip and steering deeper into slide,
+      // smoothly cushion extra yaw so the Yugo locks into an iconic controllable rally drift!
       const steeringIntoSlide = Math.sign(state.steerInput) * Math.sign(vLat) < 0; // sliding left (vLat<0) while turning right (steer>0)
-      if (absSlip > spec.maxSlipRad * 0.72 && steeringIntoSlide) {
-        const cushion = 1 - clamp((absSlip - spec.maxSlipRad * 0.72) / 0.30, 0, 0.72);
+      if (absSlip > effMaxSlip * 0.72 && steeringIntoSlide) {
+        const cushion = 1 - clamp((absSlip - effMaxSlip * 0.72) / 0.30, 0, 0.72);
         targetYawRate *= cushion;
       }
 
@@ -322,6 +342,11 @@ export function createYugoPhysics(track, events = {}) {
         }
       }
 
+      // Subtle loose-dirt rolling resistance in Košutnjak forest (feels tactile without bogging!)
+      if (isDirt && vFwd > 5) {
+        vFwd -= 1.35 * h;
+      }
+
       // Handbrake scrubs only a touch of speed (just enough to weight the nose, NEVER stalls!)
       if (state.handbrake && vFwd > 8) {
         vFwd -= 5.2 * h;
@@ -353,7 +378,7 @@ export function createYugoPhysics(track, events = {}) {
 
       // Hard ceiling on slip angle so the car ALWAYS stays stylishly drivable
       if (vFwd > 6) {
-        const maxLat = vFwd * Math.tan(spec.maxSlipRad);
+        const maxLat = vFwd * Math.tan(effMaxSlip);
         vLat = clamp(vLat, -maxLat, maxLat);
       }
 
@@ -375,44 +400,93 @@ export function createYugoPhysics(track, events = {}) {
       state.reversing = reversingNow && vFwd < -0.3;
     }
 
-    // ---- D. FRICTIONLESS ARCADE RAIL-GLIDE (Never glues or stalls when brushing a barrier!) ----
-    const postProj = track.projectPoint(state.x, state.z, proj.s);
-    const maxLatBound = postProj.barrierHalfWidth - 1.05;
-    if (postProj.lateralAbs > maxLatBound) {
-      const sign = Math.sign(postProj.signedLat) || 1;
-      const excess = postProj.lateralAbs - maxLatBound;
-      state.x -= postProj.rightX * sign * excess;
-      state.z -= postProj.rightZ * sign * excess;
+    // ---- D. BOUNDARY & COLLISION HANDLING (GP Circuit Rail-Glide vs Full Belgrade Free Roam!) ----
+    let postProj = proj;
+    let targetY = state.y;
 
-      // Project velocity cleanly onto road tangent & outward wall normal
-      const vTan = state.vx * postProj.tanX + state.vz * postProj.tanZ;
-      const vOut = (state.vx * postProj.rightX + state.vz * postProj.rightZ) * sign;
-
-      if (vOut > 0) {
-        // Gentle time-based rail friction (~8% over 0.2s brush, NEVER 0.88^60 glue-stop!)
-        const impactScrub = vOut > 9.0 ? 0.90 : 0.985;
-        const keptTan = vTan * Math.exp(-0.65 * dt) * impactScrub;
-        // Tiny inward bounce away from rail so you never wedge into it
-        const bounceIn = -Math.min(vOut * 0.28, 3.2);
-
-        state.vx = postProj.tanX * keptTan + postProj.rightX * sign * bounceIn;
-        state.vz = postProj.tanZ * keptTan + postProj.rightZ * sign * bounceIn;
-
-        // Smoothly align nose slightly back toward road direction
-        const yawDiff = wrapAngle(postProj.yaw - state.yaw);
-        state.yaw = wrapAngle(state.yaw + yawDiff * clamp(dt * 8.5, 0, 0.35));
-        state.yawRate *= 0.55;
-
-        if (vOut > 4.0) {
-          const hitStrength = clamp(vOut / 18, 0.15, 0.85);
-          state.impactShake = Math.max(state.impactShake, hitStrength);
-          events.onImpact?.(hitStrength);
+    if (freeRoam) {
+      // Full Belgrade Free Roam: collide cleanly with all 6,211 real OSM buildings + Sava/Danube embankments!
+      const bHit = track.resolveBuildingCollision(state.x, state.z, 1.35);
+      if (bHit) {
+        state.x += bHit.pushX;
+        state.z += bHit.pushZ;
+        const pLen = Math.hypot(bHit.pushX, bHit.pushZ) || 1;
+        const nx = bHit.pushX / pLen, nz = bHit.pushZ / pLen;
+        const vn = state.vx * nx + state.vz * nz;
+        if (vn < 0) {
+          state.vx -= nx * vn * 1.25;
+          state.vz -= nz * vn * 1.25;
+          state.vx *= 0.88;
+          state.vz *= 0.88;
+          const hs = clamp(-vn / 18, 0.15, 0.75);
+          state.impactShake = Math.max(state.impactShake, hs);
+          events.onImpact?.(hs);
         }
       }
+
+      // Check city map outer bounds & Sava/Danube riverbanks (allow driving cleanly across Brankov Most & Gazela!)
+      const stAfter = track.queryCityStreet(state.x, state.z);
+      postProj = track.projectPoint(state.x, state.z, null);
+      const onBridge = (stAfter && stAfter.br && stAfter.dist < stAfter.hw + 3.5) || (postProj.surface === 'bridge' && postProj.dist < postProj.roadHalfWidth + 3.5);
+
+      if (!onBridge && track.isInRiverWater(state.x, state.z)) {
+        // Bounce safely back onto Savski / Dunavski kej concrete embankment!
+        state.x -= state.vx * dt * 2.2;
+        state.z -= state.vz * dt * 2.2;
+        state.vx *= -0.45;
+        state.vz *= -0.45;
+        state.impactShake = Math.max(state.impactShake, 0.45);
+        events.onImpact?.(0.35);
+      }
+
+      // Keep inside Belgrade city map bounds
+      state.x = clamp(state.x, -2300, 1000);
+      state.z = clamp(state.z, -1280, 2220);
+
+      if (postProj.dist < postProj.roadHalfWidth + 4.0) {
+        targetY = postProj.y + 0.18 + Math.abs(postProj.slope || 0) * 0.45;
+      } else if (stAfter && stAfter.dist < stAfter.hw + 4.5) {
+        targetY = track.getRoadSurfaceHeight(state.x, state.z, stAfter.br) + 0.14;
+      } else {
+        targetY = Math.max(2.0, track.getTerrainHeight(state.x, state.z)) + 0.08;
+      }
+      state.wrongWay = false;
+    } else {
+      postProj = track.projectPoint(state.x, state.z, proj.s);
+      const maxLatBound = postProj.barrierHalfWidth - 0.85;
+      if (postProj.lateralAbs > maxLatBound) {
+        const sign = Math.sign(postProj.signedLat) || 1;
+        const excess = postProj.lateralAbs - maxLatBound;
+        state.x -= postProj.rightX * sign * excess;
+        state.z -= postProj.rightZ * sign * excess;
+
+        const vTan = state.vx * postProj.tanX + state.vz * postProj.tanZ;
+        const vOut = (state.vx * postProj.rightX + state.vz * postProj.rightZ) * sign;
+
+        if (vOut > 0) {
+          const impactScrub = vOut > 9.0 ? 0.90 : 0.985;
+          const keptTan = vTan * Math.exp(-0.65 * dt) * impactScrub;
+          const bounceIn = -Math.min(vOut * 0.28, 3.2);
+
+          state.vx = postProj.tanX * keptTan + postProj.rightX * sign * bounceIn;
+          state.vz = postProj.tanZ * keptTan + postProj.rightZ * sign * bounceIn;
+
+          const yawDiff = wrapAngle(postProj.yaw - state.yaw);
+          state.yaw = wrapAngle(state.yaw + yawDiff * clamp(dt * 8.5, 0, 0.35));
+          state.yawRate *= 0.55;
+
+          if (vOut > 4.0) {
+            const hitStrength = clamp(vOut / 18, 0.15, 0.85);
+            state.impactShake = Math.max(state.impactShake, hitStrength);
+            events.onImpact?.(hitStrength);
+          }
+        }
+      }
+      targetY = postProj.y + 0.18 + Math.abs(postProj.slope || 0) * 0.45;
     }
 
     // Smooth elevation tracking
-    state.y = lerp(state.y, postProj.y, 0.5);
+    state.y = lerp(state.y, targetY, 0.5);
     state.impactShake = Math.max(0, state.impactShake - dt * 3.8);
 
     // Update telemetry
@@ -449,12 +523,13 @@ export function createYugoPhysics(track, events = {}) {
 
     const longAccelVis = (state.forwardSpeed - prevFwd) / dt;
     const latAccelVis = (state.lateralSpeed - prevLat) / dt + state.forwardSpeed * state.yawRate;
-    state.pitch = lerp(state.pitch, clamp(-longAccelVis * 0.0036 * spec.rollScale, -0.075, 0.075), dt * 11);
-    state.roll = lerp(state.roll, clamp(-latAccelVis * 0.0046 * spec.rollScale, -0.13, 0.13), dt * 11);
+    const dirtRollBoost = isDirt ? 1.25 : 1.0;
+    state.pitch = lerp(state.pitch, clamp(-longAccelVis * 0.0036 * spec.rollScale * dirtRollBoost, -0.085, 0.085), dt * 11);
+    state.roll = lerp(state.roll, clamp(-latAccelVis * 0.0046 * spec.rollScale * dirtRollBoost, -0.145, 0.145), dt * 11);
 
-    // Wrong-way check
+    // Wrong-way check (only in GP Race mode!)
     const headingDot = fX * postProj.tanX + fZ * postProj.tanZ;
-    state.wrongWay = state.speed > 4 && headingDot < -0.35;
+    state.wrongWay = !freeRoam && state.speed > 4 && headingDot < -0.35;
 
     // ---- E. LAP & SECTOR PROGRESS ----
     state.prevS = state.s;
@@ -466,34 +541,36 @@ export function createYugoPhysics(track, events = {}) {
 
     if (state.racing && !state.finished) {
       state.lapTime += dt;
-      state.totalProgress += ds;
+      if (!freeRoam) {
+        state.totalProgress += ds;
 
-      if (!state.passedS1 && state.totalProgress >= track.sector1End) {
-        state.passedS1 = true;
-        state.sector = 2;
-        state.sectorTimes[0] = state.lapTime;
-        events.onSector?.(1, state.sectorTimes[0]);
-      }
+        if (!state.passedS1 && state.totalProgress >= track.sector1End) {
+          state.passedS1 = true;
+          state.sector = 2;
+          state.sectorTimes[0] = state.lapTime;
+          events.onSector?.(1, state.sectorTimes[0]);
+        }
 
-      if (state.passedS1 && !state.passedS2 && state.totalProgress >= track.sector2End) {
-        state.passedS2 = true;
-        state.sector = 3;
-        state.sectorTimes[1] = state.lapTime - state.sectorTimes[0];
-        events.onSector?.(2, state.sectorTimes[1]);
-      }
+        if (state.passedS1 && !state.passedS2 && state.totalProgress >= track.sector2End) {
+          state.passedS2 = true;
+          state.sector = 3;
+          state.sectorTimes[1] = state.lapTime - state.sectorTimes[0];
+          events.onSector?.(2, state.sectorTimes[1]);
+        }
 
-      if (state.passedS1 && state.passedS2 && state.totalProgress >= track.totalLength) {
-        state.finished = true;
-        state.racing = false;
-        state.sectorTimes[2] = state.lapTime - state.sectorTimes[0] - state.sectorTimes[1];
-        events.onSector?.(3, state.sectorTimes[2]);
-        events.onLapComplete?.({
-          lapTime: state.lapTime,
-          sectorTimes: [...state.sectorTimes],
-          topSpeedKmh: Math.round(state.topSpeedKmh),
-          maxDriftDeg: Math.round(state.maxDriftDeg),
-          specName: spec.name,
-        });
+        if (state.passedS1 && state.passedS2 && state.totalProgress >= track.totalLength) {
+          state.finished = true;
+          state.racing = false;
+          state.sectorTimes[2] = state.lapTime - state.sectorTimes[0] - state.sectorTimes[1];
+          events.onSector?.(3, state.sectorTimes[2]);
+          events.onLapComplete?.({
+            lapTime: state.lapTime,
+            sectorTimes: [...state.sectorTimes],
+            topSpeedKmh: Math.round(state.topSpeedKmh),
+            maxDriftDeg: Math.round(state.maxDriftDeg),
+            specName: spec.name,
+          });
+        }
       }
     }
   }
@@ -504,6 +581,11 @@ export function createYugoPhysics(track, events = {}) {
     state,
     resetToStart,
     setSpec,
+    setFreeRoam(on) {
+      freeRoam = !!on;
+      lastFreeStreet = '';
+    },
+    isFreeRoam: () => freeRoam,
     getSpecName: () => spec.name,
     startRace() {
       state.racing = true;

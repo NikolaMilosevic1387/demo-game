@@ -806,6 +806,7 @@ body[data-phase="finish"] #finishScreen { display: flex; }
 }
 .surface-badge.kaldrma { background: #854d0e; color: #fef3c7; }
 .surface-badge.bridge { background: #1e3a5f; color: #dbeafe; }
+.surface-badge.dirt { background: #3f6212; color: #fef3c7; border-left: 3px solid #d97706; }
 
 .drift-badge {
   background: var(--red);
@@ -1133,6 +1134,11 @@ body[data-phase="finish"] #finishScreen { display: flex; }
 .comic-bubble.glovo {
   background: #ffc244;
   color: #141312;
+}
+
+.comic-bubble.bus {
+  background: #1d5da8;
+  color: #fef3c7;
 }
 
 /* RallyRun-style Comic Music Notes popping out of the Yugo windows on every beat! */

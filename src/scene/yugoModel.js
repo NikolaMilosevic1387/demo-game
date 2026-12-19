@@ -1109,8 +1109,9 @@ export function createYugo45({ isGhost = false } = {}) {
         }
       }
 
-      const chatter = state.surface === 'kaldrma' && state.speed > 5
-        ? Math.sin(timeSec * 46) * 0.018 * clamp(state.speed / 28, 0, 1)
+      const isOffroad = state.surface === 'dirt';
+      const chatter = (state.surface === 'kaldrma' || isOffroad) && state.speed > 4
+        ? Math.sin(timeSec * (isOffroad ? 34 : 46)) * (isOffroad ? 0.032 : 0.018) * clamp(state.speed / 24, 0, 1)
         : 0;
 
       // Pothole suspension bounce decay!
@@ -1207,14 +1208,14 @@ export function createYugoVFX(scene) {
     const idx = smokeIdx;
     smokeIdx = (smokeIdx + 1) % SMOKE_COUNT;
     p.life = 0.001;
-    p.maxLife = 0.42 + Math.random() * 0.28;
-    p.baseScale = 0.48 + intensity * 0.55;
+    p.maxLife = 0.36 + Math.random() * 0.24;
+    p.baseScale = 0.30 + intensity * 0.34;
     p.x = x;
-    p.y = y + 0.22;
+    p.y = y + 0.18;
     p.z = z;
-    p.vx = (Math.random() - 0.5) * 1.8;
-    p.vy = 1.2 + Math.random() * 1.2;
-    p.vz = (Math.random() - 0.5) * 1.8;
+    p.vx = (Math.random() - 0.5) * 1.4;
+    p.vy = 0.85 + Math.random() * 0.85;
+    p.vz = (Math.random() - 0.5) * 1.4;
     p.rx = Math.random() * 6;
     p.ry = Math.random() * 6;
     p.spin = (Math.random() - 0.5) * 5;
@@ -1263,12 +1264,17 @@ export function createYugoVFX(scene) {
       const rRz = rearCenterZ + rz * 0.80;
 
       const slipping = (state.driftIntensity > 0.22 || state.handbrake || state.wheelspin > 0.35) && state.speed > 5.0;
-      const kaldrmaDust = state.surface === 'kaldrma' && state.speed > 16;
+      const offroadDust = state.surface === 'dirt' && state.speed > 6.5;
+      const kaldrmaDust = state.surface === 'kaldrma' && state.speed > 15;
 
-      if (slipping || kaldrmaDust) {
-        const rate = slipping ? 22 + state.driftIntensity * 22 : 12;
+      if (slipping || offroadDust || kaldrmaDust) {
+        const rate = offroadDust ? 20 + state.driftIntensity * 16 : slipping ? 22 + state.driftIntensity * 22 : 12;
         smokeEmitAccum += dt * rate;
-        const puffColor = state.surface === 'kaldrma' ? '#cbb292' : '#ece8e0';
+        const puffColor = state.surface === 'dirt'
+          ? '#b58454'
+          : state.surface === 'kaldrma'
+          ? '#cbb292'
+          : '#ece8e0';
         while (smokeEmitAccum >= 1) {
           smokeEmitAccum -= 1;
           const useLeft = Math.random() > 0.5;
@@ -1277,7 +1283,7 @@ export function createYugoVFX(scene) {
             state.y,
             useLeft ? rLz : rRz,
             puffColor,
-            slipping ? clamp(state.driftIntensity + 0.3, 0.3, 1.1) : 0.4
+            offroadDust ? clamp(0.45 + state.driftIntensity * 0.48, 0.38, 0.92) : slipping ? clamp(state.driftIntensity + 0.3, 0.3, 1.0) : 0.35
           );
         }
       }
