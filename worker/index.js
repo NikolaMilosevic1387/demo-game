@@ -11,6 +11,8 @@ const ROOM_RE = /^[A-Z0-9_-]{2,16}$/;
 const VALID_PAINTS = new Set(['crvena', 'zuta', 'plava', 'bela', 'zelena']);
 const VALID_ROOFS = new Set(['rally', 'taxi', 'clean']);
 const VALID_SPECS = new Set(['rally', 'stock']);
+const LOLA_STATION_COUNT = 4;
+const CERAK_TRACK_COUNT = 20;
 
 function sanitizeName(raw) {
   if (typeof raw !== 'string') return 'VOZAC';
@@ -38,6 +40,186 @@ export class RaceRoom {
     this.ctx = ctx;
     this.env = env;
     this.roomCode = 'BEOGRAD';
+    this.roomSeed = null;
+    this.raceState = 'lobby'; // 'lobby' | 'countdown' | 'racing'
+    this.raceGoAt = 0;
+    this.raceEpoch = 0;
+    this.roomMetaLoaded = false;
+    this.nextSlot = 0;
+    this.radioState = null;
+    // In-memory cache of socket metadata to avoid deserialize/serializeAttachment on every 20Hz tick
+    this.peerMeta = new Map();
+  }
+
+  async ensureRoomMeta(hasExistingPlayers = true) {
+    if (!this.roomMetaLoaded) {
+      try {
+        const saved = await this.ctx.storage.get('roomMeta');
+        if (saved && typeof saved === 'object' && Number.isFinite(saved.roomSeed)) {
+          this.roomSeed = saved.roomSeed;
+          this.raceEpoch = Number(saved.raceEpoch) || Date.now();
+          this.raceState = saved.raceState || 'lobby';
+          this.raceGoAt = Number(saved.raceGoAt) || 0;
+        }
+      } catch {
+        // ignore storage read error
+      }
+      this.roomMetaLoaded = true;
+    }
+
+    const now = Date.now();
+    // If no players are in the room and the epoch is missing or stale (>10 min), start a fresh short epoch
+    // so late-joining players fast-forward in <2ms!
+    if (!this.roomSeed || !this.raceEpoch || (!hasExistingPlayers && now - this.raceEpoch > 600000)) {
+      this.roomSeed = ((Math.random() * 0x7fffffff) | 0) || 454545;
+      this.raceEpoch = now;
+      this.raceState = 'lobby';
+      this.raceGoAt = 0;
+      await this.saveRoomMeta();
+    }
+  }
+
+  async saveRoomMeta() {
+    try {
+      await this.ctx.storage.put('roomMeta', {
+        roomSeed: this.roomSeed,
+        raceEpoch: this.raceEpoch,
+        raceState: this.raceState,
+        raceGoAt: this.raceGoAt,
+      });
+    } catch {
+      // ignore storage write error
+    }
+  }
+
+  getMeta(ws) {
+    let meta = this.peerMeta.get(ws);
+    if (!meta) {
+      meta = ws.deserializeAttachment();
+      if (meta && meta.id) {
+        this.peerMeta.set(ws, meta);
+      }
+    }
+    return meta;
+  }
+
+  persistMeta(ws, meta) {
+    this.peerMeta.set(ws, meta);
+    try {
+      ws.serializeAttachment(meta);
+    } catch {
+      // ignore closed socket
+    }
+  }
+
+  async ensureRadioState() {
+    if (this.radioState) return this.radioState;
+    try {
+      const saved = await this.ctx.storage.get('radio');
+      if (saved && typeof saved === 'object' && (saved.mode === 'lola' || saved.mode === 'cerak')) {
+        this.radioState = saved;
+        return this.radioState;
+      }
+    } catch {
+      // ignore storage read error
+    }
+    this.radioState = {
+      mode: 'lola',
+      lolaIdx: Math.floor(Math.random() * LOLA_STATION_COUNT),
+      cerakIdx: Math.floor(Math.random() * CERAK_TRACK_COUNT),
+      trackStartedAt: Date.now(),
+      seq: 1,
+      changedBy: null,
+    };
+    try {
+      await this.ctx.storage.put('radio', this.radioState);
+    } catch {
+      // ignore storage write error
+    }
+    return this.radioState;
+  }
+
+  async saveRadioState(next) {
+    this.radioState = next;
+    try {
+      await this.ctx.storage.put('radio', next);
+    } catch {
+      // ignore storage write error
+    }
+    return next;
+  }
+
+  assignFreeSlot(excludeId = null) {
+    const used = new Set();
+    for (const ws of this.ctx.getWebSockets()) {
+      const m = this.getMeta(ws);
+      if (m && m.id && m.id !== excludeId && Number.isInteger(m.slot)) {
+        used.add(m.slot);
+      }
+    }
+    let s = 0;
+    while (used.has(s) && s < MAX_PLAYERS_PER_ROOM) s++;
+    return s;
+  }
+
+  async startSynchronizedRace() {
+    const sockets = this.ctx.getWebSockets();
+    if (sockets.length === 0) return;
+
+    const now = Date.now();
+    this.roomSeed = ((Math.random() * 0x7fffffff) | 0) || 198045;
+    this.raceState = 'countdown';
+    this.raceGoAt = now + 3400; // 3.4s F2 grid countdown
+    this.raceEpoch = this.raceGoAt;
+    this.roomMetaLoaded = true;
+    await this.saveRoomMeta();
+
+    const grid = [];
+    const metas = [];
+    for (const ws of sockets) {
+      const m = this.getMeta(ws);
+      if (m && m.id) metas.push({ ws, m });
+    }
+    // Stable F2 grid order by existing slot (ties by id)
+    metas.sort((a, b) => (a.m.slot ?? 99) - (b.m.slot ?? 99) || a.m.id.localeCompare(b.m.id));
+
+    for (let i = 0; i < metas.length; i++) {
+      const { ws, m } = metas[i];
+      m.slot = i;
+      m.ready = false;
+      m.fin = 0;
+      m.lapTime = null;
+      m.racing = 0;
+      m.p = 0;
+      m.lap = 0;
+      m.vx = 0;
+      m.vz = 0;
+      m.yr = 0;
+      m.ts = now;
+      this.persistMeta(ws, m);
+      grid.push({ id: m.id, slot: i, name: m.name, paint: m.paint });
+    }
+
+    this.broadcast(null, safeJson({
+      type: 'race_start',
+      seed: this.roomSeed,
+      goAt: this.raceGoAt,
+      epoch: this.raceEpoch,
+      serverNow: now,
+      grid,
+    }));
+  }
+
+  getLobbySummary() {
+    const out = [];
+    for (const ws of this.ctx.getWebSockets()) {
+      const m = this.getMeta(ws);
+      if (m && m.id) {
+        out.push({ id: m.id, name: m.name, ready: !!m.ready, slot: m.slot ?? 0, paint: m.paint });
+      }
+    }
+    out.sort((a, b) => a.slot - b.slot);
+    return out;
   }
 
   async fetch(request) {
@@ -67,16 +249,22 @@ export class RaceRoom {
     const server = pair[1];
 
     const id = crypto.randomUUID().slice(0, 8);
+    const slot = this.assignFreeSlot(id);
     const initialMeta = {
       id,
       name: 'VOZAC',
       paint: 'crvena',
       roof: 'rally',
       spec: 'rally',
+      slot,
+      ready: false,
       x: 0,
       y: 0,
       z: 0,
+      vx: 0,
+      vz: 0,
       yaw: 0,
+      yr: 0,
       spd: 0,
       fwd: 0,
       steer: 0,
@@ -93,22 +281,32 @@ export class RaceRoom {
 
     // Accept using WebSocket Hibernation API
     this.ctx.acceptWebSocket(server, [id]);
-    server.serializeAttachment(initialMeta);
+    this.persistMeta(server, initialMeta);
 
     // Send welcome snapshot of all currently connected players
     const players = [];
     for (const ws of existing) {
-      const meta = ws.deserializeAttachment();
+      const meta = this.getMeta(ws);
       if (meta && meta.id && meta.id !== id) {
         players.push(meta);
       }
     }
 
+    await this.ensureRoomMeta(existing.length > 0);
+    const radio = await this.ensureRadioState();
+
     try {
       server.send(safeJson({
         type: 'welcome',
         id,
+        slot,
         room: this.roomCode,
+        seed: this.roomSeed,
+        raceState: this.raceState,
+        raceGoAt: this.raceGoAt,
+        raceEpoch: this.raceEpoch,
+        serverNow: Date.now(),
+        radio,
         players,
       }));
     } catch {
@@ -133,7 +331,7 @@ export class RaceRoom {
     }
   }
 
-  webSocketMessage(ws, rawMessage) {
+  async webSocketMessage(ws, rawMessage) {
     if (typeof rawMessage !== 'string' || rawMessage.length > 2048) return;
     let msg;
     try {
@@ -143,42 +341,30 @@ export class RaceRoom {
     }
     if (!msg || typeof msg !== 'object') return;
 
-    const meta = ws.deserializeAttachment();
-    if (!meta || !meta.id) return;
-
+    // Ultra-low-latency ping fast path (zero attachment/storage overhead)
     if (msg.type === 'ping') {
       try {
-        ws.send(safeJson({ type: 'pong', t: Number(msg.t) || 0 }));
+        ws.send(safeJson({ type: 'pong', t: Number(msg.t) || 0, serverNow: Date.now() }));
       } catch {
         // ignore
       }
       return;
     }
 
-    if (msg.type === 'hello' || msg.type === 'prof') {
-      if (msg.name !== undefined) meta.name = sanitizeName(msg.name);
-      if (VALID_PAINTS.has(msg.paint)) meta.paint = msg.paint;
-      if (VALID_ROOFS.has(msg.roof)) meta.roof = msg.roof;
-      if (VALID_SPECS.has(msg.spec)) meta.spec = msg.spec;
-      meta.ts = Date.now();
-      ws.serializeAttachment(meta);
-      this.broadcast(ws, safeJson({
-        type: 'prof',
-        id: meta.id,
-        name: meta.name,
-        paint: meta.paint,
-        roof: meta.roof,
-        spec: meta.spec,
-      }));
-      return;
-    }
+    const meta = this.getMeta(ws);
+    if (!meta || !meta.id) return;
 
     if (msg.type === 'u') {
+      const now = Date.now();
       const s = {
+        t: now,
         x: Math.round(clampNum(msg.x, -4000, 4000, meta.x) * 100) / 100,
         y: Math.round(clampNum(msg.y, -200, 500, meta.y) * 100) / 100,
         z: Math.round(clampNum(msg.z, -4000, 4000, meta.z) * 100) / 100,
+        vx: Math.round(clampNum(msg.vx, -90, 90, meta.vx || 0) * 100) / 100,
+        vz: Math.round(clampNum(msg.vz, -90, 90, meta.vz || 0) * 100) / 100,
         yaw: Math.round(clampNum(msg.yaw, -10, 10, meta.yaw) * 1000) / 1000,
+        yr: Math.round(clampNum(msg.yr, -12, 12, meta.yr || 0) * 100) / 100,
         spd: Math.round(clampNum(msg.spd, 0, 260, 0) * 10) / 10,
         fwd: Math.round(clampNum(msg.fwd, -40, 80, 0) * 10) / 10,
         steer: Math.round(clampNum(msg.steer, -1.5, 1.5, 0) * 100) / 100,
@@ -190,15 +376,117 @@ export class RaceRoom {
         racing: msg.racing ? 1 : 0,
       };
       // Reset finished flag when starting a new run
+      let structuralChange = false;
       if (s.racing && s.lap < 1.0 && meta.fin) {
         meta.fin = 0;
         meta.lapTime = null;
+        structuralChange = true;
       }
-      Object.assign(meta, s);
-      meta.ts = Date.now();
-      ws.serializeAttachment(meta);
+      meta.x = s.x;
+      meta.y = s.y;
+      meta.z = s.z;
+      meta.vx = s.vx;
+      meta.vz = s.vz;
+      meta.yaw = s.yaw;
+      meta.yr = s.yr;
+      meta.spd = s.spd;
+      meta.fwd = s.fwd;
+      meta.steer = s.steer;
+      meta.brk = s.brk;
+      meta.rev = s.rev;
+      meta.drf = s.drf;
+      meta.p = s.p;
+      meta.lap = s.lap;
+      meta.racing = s.racing;
+      meta.ts = now;
+      if (structuralChange) {
+        this.persistMeta(ws, meta);
+      }
 
       this.broadcast(ws, safeJson({ type: 'state', id: meta.id, s }));
+      return;
+    }
+
+    if (msg.type === 'radio') {
+      const current = await this.ensureRadioState();
+      const mode = msg.mode === 'cerak' ? 'cerak' : 'lola';
+      const lolaIdx = Math.floor(clampNum(msg.lolaIdx, 0, LOLA_STATION_COUNT - 1, current.lolaIdx));
+      const cerakIdx = Math.floor(clampNum(msg.cerakIdx, 0, CERAK_TRACK_COUNT - 1, current.cerakIdx));
+      const trackChanged = mode !== current.mode || (mode === 'cerak' ? cerakIdx !== current.cerakIdx : lolaIdx !== current.lolaIdx);
+      const next = await this.saveRadioState({
+        mode,
+        lolaIdx,
+        cerakIdx,
+        trackStartedAt: trackChanged ? Date.now() : current.trackStartedAt,
+        seq: (current.seq || 0) + 1,
+        changedBy: meta.name || 'VOZAC',
+      });
+      this.broadcast(null, safeJson({
+        type: 'radio',
+        radio: next,
+        serverNow: Date.now(),
+      }));
+      return;
+    }
+
+    if (msg.type === 'radio_next') {
+      const current = await this.ensureRadioState();
+      if (Number(msg.seq) !== current.seq) return;
+      if (current.mode !== 'cerak') return;
+      let nextCerak = Math.floor(Math.random() * CERAK_TRACK_COUNT);
+      if (CERAK_TRACK_COUNT > 1 && nextCerak === current.cerakIdx) {
+        nextCerak = (nextCerak + 1) % CERAK_TRACK_COUNT;
+      }
+      const next = await this.saveRadioState({
+        mode: 'cerak',
+        lolaIdx: current.lolaIdx,
+        cerakIdx: nextCerak,
+        trackStartedAt: Date.now(),
+        seq: (current.seq || 0) + 1,
+        changedBy: null,
+      });
+      this.broadcast(null, safeJson({
+        type: 'radio',
+        radio: next,
+        serverNow: Date.now(),
+      }));
+      return;
+    }
+
+    if (msg.type === 'ready') {
+      meta.ready = !!msg.ready;
+      meta.ts = Date.now();
+      this.persistMeta(ws, meta);
+      const lobby = this.getLobbySummary();
+      this.broadcast(null, safeJson({ type: 'lobby', lobby }));
+
+      // When ALL connected players are ready, launch the F2 grid countdown together!
+      if (lobby.length >= 1 && lobby.every((p) => p.ready)) {
+        await this.startSynchronizedRace();
+      }
+      return;
+    }
+
+    if (msg.type === 'force_start') {
+      await this.startSynchronizedRace();
+      return;
+    }
+
+    if (msg.type === 'hello' || msg.type === 'prof') {
+      if (msg.name !== undefined) meta.name = sanitizeName(msg.name);
+      if (VALID_PAINTS.has(msg.paint)) meta.paint = msg.paint;
+      if (VALID_ROOFS.has(msg.roof)) meta.roof = msg.roof;
+      if (VALID_SPECS.has(msg.spec)) meta.spec = msg.spec;
+      meta.ts = Date.now();
+      this.persistMeta(ws, meta);
+      this.broadcast(ws, safeJson({
+        type: 'prof',
+        id: meta.id,
+        name: meta.name,
+        paint: meta.paint,
+        roof: meta.roof,
+        spec: meta.spec,
+      }));
       return;
     }
 
@@ -209,7 +497,7 @@ export class RaceRoom {
       meta.lapTime = Math.round(lapTime * 1000) / 1000;
       meta.racing = 0;
       meta.ts = Date.now();
-      ws.serializeAttachment(meta);
+      this.persistMeta(ws, meta);
       this.broadcast(ws, safeJson({
         type: 'fin',
         id: meta.id,
@@ -233,8 +521,10 @@ export class RaceRoom {
   }
 
   handleDisconnect(ws) {
-    const meta = ws.deserializeAttachment();
-    if (!meta || !meta.id) return;
+    const meta = this.getMeta(ws);
+    this.peerMeta.delete(ws);
+    if (!meta || !meta.id || meta._left) return;
+    meta._left = true;
     this.broadcast(ws, safeJson({ type: 'leave', id: meta.id }));
   }
 }

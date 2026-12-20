@@ -61,15 +61,52 @@ async function boot() {
 
   // 7. Audio, Belgrade Radio Lola / Cerak FM, 3D Doppler Traffic Audio, Ghost Persistence & Camera Rig
   const audio = createYugoAudio();
-  const radio = createYugoRadio();
+  let mp = null;
+  const radio = createYugoRadio({
+    onStationChange: (syncState) => {
+      if (mp?.isOnline()) {
+        mp.sendRadioState(syncState);
+      }
+    },
+    onTrackEnded: (seq) => {
+      if (mp?.hasPeers()) {
+        mp.sendRadioNext(seq);
+        return true;
+      }
+      return false;
+    },
+  });
   const dopplerAudio = createDopplerTrafficAudio({
     onShoutStart: (dur, gain) => radio.duckForShout(dur, gain),
   });
   dopplerAudio.preload();
   const ghostMgr = createGhostManager();
   const camRig = createCameraRig(camera);
-  const mp = createMultiplayerManager(scene, {
+  mp = createMultiplayerManager(scene, {
     onStatusChange: (info) => hud.updateMultiplayerStatus(info),
+    onRadioSync: (radioState, serverNow, { isWelcome } = {}) => {
+      const changed = radio.applyRemoteState(radioState, serverNow, { silent: !!isWelcome });
+      if (changed && !isWelcome && phase !== 'title') {
+        const info = radio.getStationInfo();
+        const kicker = radioState.changedBy ? `RADIO · ${radioState.changedBy}` : 'ROOM RADIO SYNC';
+        hud.showLandmarkToast(kicker, info.label, 1900);
+      }
+    },
+    onWelcome: ({ seed }) => {
+      if (seed !== undefined && seed !== null) {
+        traffic.reset(seed, mp.getSimTime());
+        props.reset?.(seed);
+      }
+    },
+    onRaceStart: (ev) => {
+      startCountdown({
+        synced: true,
+        seed: ev.seed,
+        goAt: ev.goAt,
+        gridSlot: ev.mySlot,
+      });
+      hud.showLandmarkToast('🏁 F2 GRID START', `POZICIJA P${ev.mySlot + 1} · SPREMNI!`, 2400);
+    },
     onPlayerJoin: (pname) => {
       if (phase === 'race' || phase === 'countdown') {
         hud.showLandmarkToast('ONLINE VOZAČ', `${pname} UŠAO U SOBU`, 1800);
@@ -111,6 +148,7 @@ async function boot() {
   let phase = 'title'; // 'title' | 'countdown' | 'race' | 'finish'
   let countdownTimer = 0;
   let lastCountdownStage = '';
+  let mpGoAt = 0; // Server ms timestamp for synchronized F2 grid lights-out
 
   // 8. Physics Engine (60 Hz fixed step, 12 sub-steps)
   const physics = createYugoPhysics(track, {
@@ -146,20 +184,38 @@ async function boot() {
 
   // 9. HUD & Garage Bindings
   let runCount = 0;
-  const startCountdown = () => {
+  const startCountdown = (opts = null) => {
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     audio.unlock();
     radio.unlock();
     dopplerAudio.unlock();
     dopplerAudio.stopAll();
-    if (runCount > 0) {
+    if (runCount > 0 && !mp.hasPeers()) {
       radio.shuffleForNewRun();
     }
     runCount++;
-    physics.resetToStart();
+    const mpPrefs = mp.getPrefs();
+    const isSynced = !!opts?.synced;
+    const useGrid = isSynced || mpPrefs.status === 'online';
+    const slot = isSynced ? opts.gridSlot : (mpPrefs.mySlot || 0);
+    const seed = isSynced ? opts.seed : (mpPrefs.status === 'online' ? mpPrefs.roomSeed : null);
+    mpGoAt = isSynced ? (opts.goAt || 0) : 0;
+
+    physics.resetToStart(slot, useGrid);
     syncPrevPose();
-    traffic.reset();
-    props.reset?.();
+    if (isSynced) {
+      traffic.reset(seed, mp.getSimTime());
+      props.reset?.(seed);
+    } else if (mpPrefs.status === 'online' && seed !== null && seed !== undefined) {
+      // Stay synchronized with the shared room clock & seed when restarting individually online!
+      if (traffic.getSeed() !== (Number(seed) >>> 0)) {
+        traffic.reset(seed, mp.getSimTime());
+        props.reset?.(seed);
+      }
+    } else {
+      traffic.reset(null);
+      props.reset?.();
+    }
     vfx.reset();
     ghostMgr.startRecording();
     hud.resetSectorBars();
@@ -181,6 +237,18 @@ async function boot() {
     ghostYugo.root.visible = false;
   };
 
+  const handleRadioCycle = () => {
+    const info = radio.cycleStation();
+    hud.updateRadioToggleUI(info.enabled);
+    hud.showLandmarkToast('YUGO RADIO', info.label, 1400);
+  };
+
+  const handleRadioToggle = () => {
+    const isOn = radio.toggleRadio();
+    hud.updateRadioToggleUI(isOn);
+    hud.showLandmarkToast('YUGO RADIO', isOn ? radio.getStationInfo().label : 'RADIO UGAŠEN', 1300);
+  };
+
   const hud = createHUD(track, {
     onPlay: startCountdown,
     onRestart: () => {
@@ -195,10 +263,8 @@ async function boot() {
         hud.showLandmarkToast('CAMERA VIEW', mode.toUpperCase(), 1100);
       }
     },
-    onRadio: () => {
-      const info = radio.cycleStation();
-      hud.showLandmarkToast('YUGO RADIO', info.label, 1400);
-    },
+    onRadio: handleRadioCycle,
+    onRadioToggle: handleRadioToggle,
     onPaintChange: (paintId) => {
       yugo.setPaint(paintId);
       mp.updateProfile({ paint: paintId });
@@ -231,6 +297,13 @@ async function boot() {
       mp.updateProfile({ name: nameVal });
       hud.setMpPrefs(mp.getPrefs().name, mp.getPrefs().room);
     },
+    onMpReadyToggle: () => {
+      const prefs = mp.getPrefs();
+      mp.setReady(!prefs.ready);
+    },
+    onMpForceStart: () => {
+      mp.forceStartRace();
+    },
     onMpCopyLink: () => mp.getShareUrl(),
     onSoundToggle: () => {
       audio.unlock();
@@ -241,6 +314,7 @@ async function boot() {
       radio.setSfxEnabled(next);
       radio.setEnabled(next);
       dopplerAudio.setEnabled(next);
+      hud.updateRadioToggleUI(next);
       return next;
     },
   });
@@ -265,10 +339,8 @@ async function boot() {
         hud.showLandmarkToast('CAMERA VIEW', mode.toUpperCase(), 1100);
       }
     },
-    onRadio: () => {
-      const info = radio.cycleStation();
-      hud.showLandmarkToast('YUGO RADIO', info.label, 1400);
-    },
+    onRadio: handleRadioCycle,
+    onRadioToggle: handleRadioToggle,
     onFullscreen: () => {
       hud.toggleFullscreen?.();
     },
@@ -366,20 +438,37 @@ async function boot() {
 
     const ctrl = input.poll();
 
-    // Countdown sequence (snappy 1.8s: 3-2-1-VOZI!)
+    // Countdown sequence (snappy 1.8s solo, or server-synced 3.4s F2 grid countdown!)
     if (phase === 'countdown') {
-      countdownTimer += dt;
       let stage = 'r1';
       let label = '3';
-      if (countdownTimer >= 1.65) {
-        stage = 'go';
-        label = 'VOZI!';
-      } else if (countdownTimer >= 1.1) {
-        stage = 'r3';
-        label = '1';
-      } else if (countdownTimer >= 0.55) {
-        stage = 'r2';
-        label = '2';
+      if (mpGoAt > 0) {
+        const rem = (mpGoAt - mp.getServerNow()) / 1000;
+        if (rem <= 0) {
+          stage = 'go';
+          label = 'VOZI!';
+        } else if (rem <= 1.0) {
+          stage = 'r3';
+          label = '1';
+        } else if (rem <= 2.0) {
+          stage = 'r2';
+          label = '2';
+        } else {
+          stage = 'r1';
+          label = '3';
+        }
+      } else {
+        countdownTimer += dt;
+        if (countdownTimer >= 1.65) {
+          stage = 'go';
+          label = 'VOZI!';
+        } else if (countdownTimer >= 1.1) {
+          stage = 'r3';
+          label = '1';
+        } else if (countdownTimer >= 0.55) {
+          stage = 'r2';
+          label = '2';
+        }
       }
 
       if (stage !== lastCountdownStage) {
@@ -388,6 +477,7 @@ async function boot() {
         trackScene.setGantryLights(stage);
         audio.playCountdown(stage === 'go');
         if (stage === 'go') {
+          mpGoAt = 0;
           phase = 'race';
           physics.startRace();
           hud.setPhase('race');
@@ -409,6 +499,9 @@ async function boot() {
       if (phase === 'race' || phase === 'countdown') {
         physics.stepFixed(ctrl, FIXED_DT, phase === 'race');
         if (phase === 'race') {
+          mp.resolveCarCollisions(physics.state, FIXED_DT, (_peer, strength) => {
+            audio.playImpact(strength);
+          });
           ghostMgr.recordStep(physics.state, FIXED_DT);
         }
       } else if (phase === 'finish') {
@@ -430,6 +523,7 @@ async function boot() {
     renderState.yaw = renderYaw;
 
     // Auto-switch live Serbian Narodnjaci <-> Shuffled REAL Crni Cerak across Cerak & Košutnjak!
+    // Works in BOTH solo AND multiplayer so every player hears Crni Cerak when entering Cerak!
     const inCerakZone = st.s >= track.cerakRange.start && st.s <= track.kosutnjakRange.end;
     if (radio.setZone(inCerakZone) && phase === 'race') {
       const info = radio.getStationInfo();
@@ -443,8 +537,9 @@ async function boot() {
     const beatState = radio.updateVisualBeat(dt);
     const stationInfo = radio.getStationInfo();
 
-    // Update Belgrade traffic (Slavija jam, heckling taxis, GSP buses, darting Wolt/Glovo, potholes!)
-    traffic.update(st, dt, elapsed, phase === 'race');
+    // Update Belgrade traffic using shared room clock so everyone in the room sees the SAME buses, taxis & trams!
+    const worldTime = mp.getPrefs().status === 'online' ? mp.getSimTime() : elapsed;
+    traffic.update(st, dt, worldTime, phase === 'race');
 
     // Sync hero Yugo 45 transform (interpolated!), music beat bounce & VFX
     yugo.root.position.set(renderX, renderY, renderZ);
@@ -468,8 +563,8 @@ async function boot() {
     }
 
     // Update world animations (Slavija musical fountain, GSP trams, sky clouds, car-tracking sun)
-    landmarks.update(elapsed);
-    props.update(dt);
+    landmarks.update(worldTime);
+    props.update(dt, worldTime);
     sky.update(renderX, renderY, renderZ, dt);
     if (customDebugCam) {
       const a = renderYaw + customDebugCam.angOffset;

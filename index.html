@@ -45,6 +45,7 @@
       <div class="top-badges">
         <span id="backendBadge" class="badge-chip badge-dark">INIT...</span>
         <button id="fullscreenToggleTitle" class="btn-torn btn-dark btn-sm" type="button" title="Toggle Fullscreen (F)">⛶ FULL</button>
+        <button id="radioToggleTitle" class="btn-torn btn-dark btn-sm" type="button" title="Radio ON/OFF (N)">RADIO: ON</button>
         <button id="soundToggleTitle" class="btn-torn btn-paper btn-sm" type="button" title="Toggle Audio">SFX: ON</button>
       </div>
     </header>
@@ -129,7 +130,8 @@
         <div class="controls-strip">
           <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> DRIVE</span>
           <span><kbd>SPACE</kbd> DRIFT</span>
-          <span><kbd>M</kbd> RADIO LOLA</span>
+          <span><kbd>M</kbd> STANICA</span>
+          <span><kbd>N</kbd> RADIO ON/OFF</span>
           <span><kbd>C</kbd> CAM</span>
           <span><kbd>F</kbd> FULL</span>
           <span><kbd>R</kbd> RESTART</span>
@@ -171,6 +173,11 @@
             <button id="mpJoinBtn" class="btn-torn btn-paper btn-sm mp-join-btn" type="button">JOIN ROOM</button>
             <button id="mpCopyBtn" class="btn-torn btn-dark btn-sm" type="button" title="Copy Room Invite Link">COPY LINK</button>
           </div>
+          <div class="mp-actions mp-grid-actions hidden" id="mpGridControls">
+            <button id="mpReadyBtn" class="btn-torn btn-paper btn-sm mp-ready-btn" type="button">READY</button>
+            <button id="mpStartAllBtn" class="btn-torn btn-dark btn-sm" type="button" title="Start F2 Grid Countdown Now">F2 START</button>
+          </div>
+          <div id="mpLobbyHint" class="mp-lobby-hint hidden"></div>
         </div>
       </div>
     </div>
@@ -184,12 +191,14 @@
     <div class="hud-top-left">
       <button id="hudMenuBtn" class="btn-torn btn-paper" type="button">MENU</button>
       <button id="hudRestartBtn" class="btn-torn btn-dark btn-sm" type="button" title="Restart Lap (R)">↺ R</button>
+      <button id="hudGridStartBtn" class="btn-torn btn-dark btn-sm hidden" type="button" title="Start Synchronized F2 Grid Race">🏁 F2 GRID</button>
       <button id="hudCamBtn" class="btn-torn btn-dark btn-sm" type="button" title="Switch Camera (C)">CAM</button>
       <button id="hudFullscreenBtn" class="btn-torn btn-dark btn-sm" type="button" title="Toggle Fullscreen (F)">⛶</button>
       <button id="hudRadioBtn" class="radio-pill torn-box" type="button" title="Switch Radio Station (M)">
         <span class="eq-bars" id="hudEqBars"><i></i><i></i><i></i><i></i></span>
         <span id="hudRadioText">RADIO LOLA · 90.2 FM</span>
       </button>
+      <button id="hudRadioToggleBtn" class="btn-torn btn-dark btn-sm radio-toggle-btn" type="button" title="Turn Radio On/Off (N)" aria-pressed="true">🔊 ON</button>
       <span id="hudFps" class="fps-pill">60 FPS · WebGPU</span>
     </div>
 

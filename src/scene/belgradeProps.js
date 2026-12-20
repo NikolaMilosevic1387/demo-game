@@ -467,11 +467,22 @@ export function buildBelgradeProps(track, options = {}) {
     sStart: track.nemanjinaRange.start + 10,
     sEnd: Math.max(track.nemanjinaRange.start + 60, track.nemanjinaRange.end - 10),
   };
+  let tramSeed = 198045;
   const trams = [
-    { mesh: buildTram('#e6332a'), t: 0.1 + Math.random() * 0.35, dir: Math.random() > 0.5 ? 1 : -1, speed: 0.038 + Math.random() * 0.02 },
-    { mesh: buildTram('#f5c518'), t: 0.55 + Math.random() * 0.35, dir: Math.random() > 0.5 ? 1 : -1, speed: 0.036 + Math.random() * 0.02 },
+    { mesh: buildTram('#e6332a'), phase: 0.18, speed: 0.044 },
+    { mesh: buildTram('#f5c518'), phase: 0.72, speed: 0.041 },
   ];
   for (const tr of trams) group.add(tr.mesh);
+
+  const seedTrams = (seed) => {
+    tramSeed = (Number(seed) >>> 0) || 198045;
+    const trRng = mulberry32(tramSeed ^ 0x51a7);
+    trams[0].phase = 0.08 + trRng() * 0.40;
+    trams[0].speed = 0.038 + trRng() * 0.018;
+    trams[1].phase = 0.52 + trRng() * 0.40;
+    trams[1].speed = 0.036 + trRng() * 0.018;
+  };
+  seedTrams(tramSeed);
 
   // ========================================================================
   // 6. AUTHENTIC BELGRADE BLUE DIRECTIONAL ROAD SIGNS (Cyrillic + Latin!)
@@ -528,28 +539,30 @@ export function buildBelgradeProps(track, options = {}) {
 
   return {
     group,
-    reset() {
-      for (const tr of trams) {
-        tr.t = 0.08 + Math.random() * 0.84;
-        tr.dir = Math.random() > 0.5 ? 1 : -1;
-        tr.speed = 0.036 + Math.random() * 0.022;
+    reset(seed) {
+      if (seed !== undefined && seed !== null) {
+        seedTrams(seed);
+      } else {
+        seedTrams(((Math.random() * 0x7fffffff) | 0) || 198045);
       }
     },
     setMood(mood) {
       bulbMat.emissiveIntensity = mood === 'dusk' ? 3.2 : mood === 'golden' ? 0.9 : 0.12;
     },
-    update(dt) {
-      // Smoothly glide Belgrade GSP trams along parallel median strip beside Nemanjina!
+    update(dt, worldTime = 0) {
+      // Deterministically glide Belgrade GSP trams along parallel median strip beside Nemanjina!
+      const span = 0.92; // [0.04, 0.96]
+      const period = span * 2;
       for (const tr of trams) {
-        tr.t += tr.dir * tr.speed * dt;
-        if (tr.t > 0.96) { tr.t = 0.96; tr.dir = -1; }
-        if (tr.t < 0.04) { tr.t = 0.04; tr.dir = 1; }
-        const s = tramRange.sStart + (tramRange.sEnd - tramRange.sStart) * tr.t;
+        const raw = ((tr.phase + worldTime * tr.speed) % period + period) % period;
+        const goingForward = raw <= span;
+        const t = goingForward ? (0.04 + raw) : (0.96 - (raw - span));
+        const s = tramRange.sStart + (tramRange.sEnd - tramRange.sStart) * t;
         const pt = track.sampleAt(s);
         // Safely outside the rally barrier on the right sidewalk tram lane!
         const off = pt.barrierHalfWidth + 2.8;
         tr.mesh.position.set(pt.x + pt.rightX * off, pt.y + 0.25, pt.z + pt.rightZ * off);
-        tr.mesh.rotation.y = pt.yaw + (tr.dir > 0 ? 0 : Math.PI);
+        tr.mesh.rotation.y = pt.yaw + (goingForward ? 0 : Math.PI);
       }
     },
   };

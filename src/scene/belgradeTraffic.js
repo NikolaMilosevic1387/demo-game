@@ -154,9 +154,9 @@ function createShuffleBag(items) {
   };
 }
 
-function shuffleInPlace(arr) {
+function shuffleInPlace(arr, rand = Math.random) {
   for (let i = arr.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
+    const j = Math.floor(rand() * (i + 1));
     const tmp = arr[i];
     arr[i] = arr[j];
     arr[j] = tmp;
@@ -517,6 +517,24 @@ export function buildBelgradeTraffic(track, callbacks = {}) {
   const isMobile = !!callbacks.isMobile;
   const cullDistSq = isMobile ? 360 * 360 : 520 * 520;
 
+  // Deterministic seeded PRNG (mulberry32) so everyone in the same multiplayer
+  // room shares the EXACT same buses, taxis, trams, couriers, and potholes!
+  const DET_SIM_DT = 1 / 30;
+  let rngState = (Date.now() & 0x7fffffff) || 198045;
+  let deterministicMode = false;
+  let currentSeed = rngState;
+  let simTimeCursor = 0;
+  const rng = () => {
+    let t = (rngState += 0x6d2b79f5);
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const seedRng = (seed) => {
+    currentSeed = (Number(seed) >>> 0) || 198045;
+    rngState = currentSeed;
+  };
+
   const nextMaleTaxiShout = createShuffleBag(TAXI_MALE_HECKLES);
   const nextFemaleTaxiShout = createShuffleBag(TAXI_FEMALE_HECKLES);
   const nextBumpShout = createShuffleBag(TAXI_BUMP_SHOUTS);
@@ -737,6 +755,7 @@ export function buildBelgradeTraffic(track, callbacks = {}) {
    * player's view (both along-track and in 3D Euclidean distance), so vehicles NEVER pop in or vanish!
    */
   const isSOutOfSight = (carState, s, aheadMin = 235, behindMin = 115, euclidMin = 185) => {
+    if (deterministicMode) return true;
     if (!carState || !Number.isFinite(carState.x)) return true;
     const ds = signedDeltaS(carState.s, s);
     if (ds > -behindMin && ds < aheadMin) return false;
@@ -801,7 +820,7 @@ export function buildBelgradeTraffic(track, callbacks = {}) {
 
   const pickRandomOncomingS = () => {
     for (let tries = 0; tries < 50; tries++) {
-      const s = 140 + Math.random() * (track.totalLength - 240);
+      const s = 140 + rng() * (track.totalLength - 240);
       if (isOncomingAllowed(s)) return s;
     }
     return 240;
@@ -810,7 +829,7 @@ export function buildBelgradeTraffic(track, callbacks = {}) {
   // Pick a random city s position (avoiding start grid, Slavija jam, and Košutnjak forest!)
   const pickRandomCityS = (minStartClear = 80) => {
     for (let tries = 0; tries < 40; tries++) {
-      const s = minStartClear + Math.random() * (track.totalLength - minStartClear - 45);
+      const s = minStartClear + rng() * (track.totalLength - minStartClear - 45);
       if (!isRestricted(s)) return s;
     }
     return avoidRestricted(track.totalLength * 0.18);
@@ -835,7 +854,7 @@ export function buildBelgradeTraffic(track, callbacks = {}) {
       mesh = buildGspBusMesh(rt.col, rt.line, rt.dest, drv, rt.stripe);
       label = `${rt.isBlue ? 'PLAVI GSP' : 'GSP'} ${rt.line} (${drv.name})`;
     } else {
-      const col = TAXI_PALETTE[Math.floor(Math.random() * TAXI_PALETTE.length)];
+      const col = TAXI_PALETTE[Math.floor(rng() * TAXI_PALETTE.length)];
       isFemale = col === '#e39ab4';
       mesh = buildTaxiMesh(col);
       label = isFemale ? 'PINK TAXI BG' : 'TAXI BG';
@@ -843,13 +862,14 @@ export function buildBelgradeTraffic(track, callbacks = {}) {
     group.add(mesh);
 
     const v = {
+      baseIdx: i,
       kind: isBus ? 'bus' : 'taxi',
       slavijaOnly: true,
       oncoming: false,
       placed: false,
       isFemale,
       hornProfile: isBus ? null : makeHornProfile(),
-      voicePitch: 0.93 + Math.random() * 0.12,
+      voicePitch: 0.93 + rng() * 0.12,
       mesh,
       s: slStart,
       lat: 0,
@@ -905,8 +925,8 @@ export function buildBelgradeTraffic(track, callbacks = {}) {
       speed: 13.5,
       curSpeed: 13.5,
       surgeAmp: 1.1,
-      surgePhase: Math.random() * 6.28,
-      laneTimer: 6 + Math.random() * 6,
+      surgePhase: rng() * 6.28,
+      laneTimer: 6 + rng() * 6,
       halfW: 1.28,
       halfL: 5.15,
       heckleCooldown: 0,
@@ -924,7 +944,7 @@ export function buildBelgradeTraffic(track, callbacks = {}) {
   }
 
   for (let i = 0; i < 5; i++) {
-    const col = TAXI_PALETTE[Math.floor(Math.random() * TAXI_PALETTE.length)];
+    const col = TAXI_PALETTE[Math.floor(rng() * TAXI_PALETTE.length)];
     const isFemale = col === '#e39ab4';
     const mesh = buildTaxiMesh(col);
     group.add(mesh);
@@ -935,7 +955,7 @@ export function buildBelgradeTraffic(track, callbacks = {}) {
       placed: false,
       isFemale,
       hornProfile: makeHornProfile(),
-      voicePitch: 0.93 + Math.random() * 0.12,
+      voicePitch: 0.93 + rng() * 0.12,
       mesh,
       s: 0,
       lat: 2.1,
@@ -944,8 +964,8 @@ export function buildBelgradeTraffic(track, callbacks = {}) {
       speed: 16.0,
       curSpeed: 16.0,
       surgeAmp: 1.8,
-      surgePhase: Math.random() * 6.28,
-      laneTimer: 3.5 + Math.random() * 5.5,
+      surgePhase: rng() * 6.28,
+      laneTimer: 3.5 + rng() * 5.5,
       halfW: 0.96,
       halfL: 2.12,
       heckleCooldown: 0,
@@ -977,7 +997,7 @@ export function buildBelgradeTraffic(track, callbacks = {}) {
       placed: false,
       isFemale,
       hornProfile: makeHornProfile(),
-      voicePitch: 0.93 + Math.random() * 0.12,
+      voicePitch: 0.93 + rng() * 0.12,
       mesh,
       s: 0,
       lat: -3.2,
@@ -986,7 +1006,7 @@ export function buildBelgradeTraffic(track, callbacks = {}) {
       speed: 13.5,
       curSpeed: 13.5,
       surgeAmp: 1.4,
-      surgePhase: Math.random() * 6.28,
+      surgePhase: rng() * 6.28,
       laneTimer: 999,
       halfW: 0.96,
       halfL: 2.12,
@@ -1037,7 +1057,7 @@ export function buildBelgradeTraffic(track, callbacks = {}) {
       speed: 11.2,
       curSpeed: 11.2,
       surgeAmp: 0.45,
-      surgePhase: Math.random() * 6.28,
+      surgePhase: rng() * 6.28,
       laneTimer: 999,
       halfW: 1.24,
       halfL: 6.85,
@@ -1203,7 +1223,7 @@ export function buildBelgradeTraffic(track, callbacks = {}) {
       const slotIdx = corridorTramCounts[v.corridorKey] || 0;
       corridorTramCounts[v.corridorKey] = slotIdx + 1;
       const totalInCorridor = tramPool.filter((t) => t.corridorKey === v.corridorKey).length;
-      const baseFrac = (slotIdx + 0.15 + Math.random() * 0.45) / totalInCorridor;
+      const baseFrac = (slotIdx + 0.15 + rng() * 0.45) / totalInCorridor;
       let chosenS = clamp(seg.start + baseFrac * segLen, seg.start, seg.end);
       let chosenLat = 2.20;
       for (let tries = 0; tries < 25; tries++) {
@@ -1213,7 +1233,7 @@ export function buildBelgradeTraffic(track, callbacks = {}) {
           chosenLat = railLat;
           break;
         }
-        chosenS = seg.start + Math.random() * segLen;
+        chosenS = seg.start + rng() * segLen;
       }
       v.corridorIdx = 0;
       v.turnoutPhase = 'main';
@@ -1222,10 +1242,10 @@ export function buildBelgradeTraffic(track, callbacks = {}) {
       v.baseLat = chosenLat;
       v.lat = chosenLat;
       v.targetLat = chosenLat;
-      v.speed = 9.8 + Math.random() * 2.2;
+      v.speed = 9.8 + rng() * 2.2;
       v.curSpeed = v.speed;
-      v.surgeAmp = 0.35 + Math.random() * 0.35;
-      v.surgePhase = Math.random() * Math.PI * 2;
+      v.surgeAmp = 0.35 + rng() * 0.35;
+      v.surgePhase = rng() * Math.PI * 2;
       v.heckleCooldown = 0;
       v.honkCooldown = 0;
       v.whooshCooldown = 0;
@@ -1239,10 +1259,10 @@ export function buildBelgradeTraffic(track, callbacks = {}) {
     // B2. Place 4 Oncoming Belgrade Taxis along wide boulevards (Terazije, Nemanjina, Brankov Most, Vasina)!
     // First taxi sits ~240-360m ahead on Terazije so players experience an iconic Doppler flyby within seconds of launch!
     const preferredOncomingS = [
-      250 + Math.random() * 110,
-      slEnd + 160 + Math.random() * 120,
-      track.totalLength * 0.68 + Math.random() * 140,
-      track.totalLength * 0.89 + Math.random() * 90,
+      250 + rng() * 110,
+      slEnd + 160 + rng() * 120,
+      track.totalLength * 0.68 + rng() * 140,
+      track.totalLength * 0.89 + rng() * 90,
     ];
     for (let i = 0; i < oncomingPool.length; i++) {
       const v = oncomingPool[i];
@@ -1261,10 +1281,10 @@ export function buildBelgradeTraffic(track, callbacks = {}) {
       v.baseLat = chosenLat;
       v.lat = chosenLat;
       v.targetLat = chosenLat;
-      v.speed = 11.5 + Math.random() * 4.5;
+      v.speed = 11.5 + rng() * 4.5;
       v.curSpeed = v.speed;
-      v.surgeAmp = 0.8 + Math.random() * 1.0;
-      v.surgePhase = Math.random() * Math.PI * 2;
+      v.surgeAmp = 0.8 + rng() * 1.0;
+      v.surgePhase = rng() * Math.PI * 2;
       v.heckleCooldown = 0;
       v.honkCooldown = 0;
       v.whooshCooldown = 0;
@@ -1276,19 +1296,21 @@ export function buildBelgradeTraffic(track, callbacks = {}) {
     }
 
     // A. Shuffle Slavija Traffic Jam order + generate a fresh GUARANTEED-PASSABLE slalom lane pattern!
-    shuffleInPlace(slavijaPool);
+    // Always sort back to canonical baseIdx order first so re-seeding produces identical order on every client!
+    slavijaPool.sort((a, b) => a.baseIdx - b.baseIdx);
+    shuffleInPlace(slavijaPool, rng);
     const laneChoices = [-3.65, 0.0, 3.65];
-    let prevLane = Math.floor(Math.random() * 3);
+    let prevLane = Math.floor(rng() * 3);
     for (let i = 0; i < slavijaPool.length; i++) {
       const v = slavijaPool[i];
       const candidates = v.kind === 'bus' ? [0, 2] : [0, 1, 2];
-      let laneIdx = candidates[Math.floor(Math.random() * candidates.length)];
-      if (laneIdx === prevLane) laneIdx = (laneIdx + 1 + Math.floor(Math.random() * 2)) % 3;
+      let laneIdx = candidates[Math.floor(rng() * candidates.length)];
+      if (laneIdx === prevLane) laneIdx = (laneIdx + 1 + Math.floor(rng() * 2)) % 3;
       if (v.kind === 'bus' && laneIdx === 1) laneIdx = prevLane === 0 ? 2 : 0;
 
       const frac = clamp((i + 0.45) / slavijaPool.length, 0.02, 0.96);
       let sCand = slStart + frac * slLen;
-      let latCand = laneChoices[laneIdx] + (Math.random() - 0.5) * 0.35;
+      let latCand = laneChoices[laneIdx] + (rng() - 0.5) * 0.35;
 
       // Verify corridor safety (try alternative lanes if needed so 3-wide never spawns!)
       if (!checkSlicePassable(sCand, latCand, v.halfW, v.halfL, v).ok) {
@@ -1308,10 +1330,10 @@ export function buildBelgradeTraffic(track, callbacks = {}) {
       v.lat = latCand;
       v.targetLat = latCand;
       // Tighter speed spread in Slavija so traffic moves in realistic waves without piling into walls
-      v.speed = v.kind === 'bus' ? 3.2 + Math.random() * 0.8 : 3.5 + Math.random() * 1.1;
+      v.speed = v.kind === 'bus' ? 3.2 + rng() * 0.8 : 3.5 + rng() * 1.1;
       v.curSpeed = v.speed;
-      v.surgeAmp = 0.65 + Math.random() * 0.75;
-      v.surgePhase = Math.random() * Math.PI * 2;
+      v.surgeAmp = 0.65 + rng() * 0.75;
+      v.surgePhase = rng() * Math.PI * 2;
       v.heckleCooldown = 0;
       v.honkCooldown = 0;
       v.whooshCooldown = 0;
@@ -1336,18 +1358,18 @@ export function buildBelgradeTraffic(track, callbacks = {}) {
         const seg = v.corridors[segIdx];
         const segLen = Math.max(40, seg.end - seg.start);
         v.corridorIdx = segIdx;
-        const frac = (Math.floor(slotIdx / v.corridors.length) + 0.18 + Math.random() * 0.45) /
+        const frac = (Math.floor(slotIdx / v.corridors.length) + 0.18 + rng() * 0.45) /
           Math.max(1, Math.ceil(totalInKey / v.corridors.length));
         chosenS = clamp(seg.start + frac * segLen, seg.start, seg.end);
         for (let t = 0; t < 35; t++) {
           const pt = track.sampleAt(chosenS);
           const maxLat = Math.max(1.5, pt.roadHalfWidth - 1.55);
-          const lat = clamp(2.15 + Math.random() * 0.55, 1.65, maxLat);
+          const lat = clamp(2.15 + rng() * 0.55, 1.65, maxLat);
           if (checkSlicePassable(chosenS, lat, v.halfW, v.halfL, v).ok) {
             chosenLat = lat;
             break;
           }
-          chosenS = seg.start + Math.random() * segLen;
+          chosenS = seg.start + rng() * segLen;
         }
       } else {
         chosenS = pickRandomCityS(95);
@@ -1356,7 +1378,7 @@ export function buildBelgradeTraffic(track, callbacks = {}) {
           const pt = track.sampleAt(candS);
           const maxLat = Math.max(1.5, pt.roadHalfWidth - 1.55);
           // Keep roaming traffic in right lane (+lat) so oncoming lane (-lat) and center corridor stay wide open!
-          const lat = clamp(1.75 + Math.random() * 0.85, 1.55, maxLat);
+          const lat = clamp(1.75 + rng() * 0.85, 1.55, maxLat);
           if (checkSlicePassable(candS, lat, v.halfW, v.halfL, v).ok) {
             chosenS = candS;
             chosenLat = lat;
@@ -1368,11 +1390,11 @@ export function buildBelgradeTraffic(track, callbacks = {}) {
       v.baseLat = chosenLat;
       v.lat = chosenLat;
       v.targetLat = chosenLat;
-      v.speed = v.kind === 'bus' ? 11.8 + Math.random() * 3.8 : 13.8 + Math.random() * 4.8;
+      v.speed = v.kind === 'bus' ? 11.8 + rng() * 3.8 : 13.8 + rng() * 4.8;
       v.curSpeed = v.speed;
-      v.surgeAmp = 0.85 + Math.random() * 1.3;
-      v.surgePhase = Math.random() * Math.PI * 2;
-      v.laneTimer = 3.5 + Math.random() * 6.5;
+      v.surgeAmp = 0.85 + rng() * 1.3;
+      v.surgePhase = rng() * Math.PI * 2;
+      v.laneTimer = 3.5 + rng() * 6.5;
       v.heckleCooldown = 0;
       v.honkCooldown = 0;
       v.whooshCooldown = 0;
@@ -1388,25 +1410,25 @@ export function buildBelgradeTraffic(track, callbacks = {}) {
       'darter', 'darter', 'darter', 'darter',
       'weaver', 'weaver', 'weaver',
       'zipper', 'zipper', 'darter',
-    ]);
+    ], rng);
     for (let i = 0; i < couriers.length; i++) {
       const c = couriers[i];
       c.mode = modeBag[i];
-      c.startSide = Math.random() > 0.5 ? 1 : -1;
+      c.startSide = rng() > 0.5 ? 1 : -1;
       c.s = pickRandomCityS(75);
       c.homeS = c.s;
       c.speed =
         c.mode === 'darter'
-          ? 8.5 + Math.random() * 3.5
+          ? 8.5 + rng() * 3.5
           : c.mode === 'zipper'
-          ? 15.0 + Math.random() * 4.8
-          : 11.5 + Math.random() * 4.2;
-      c.lat = c.mode === 'darter' ? c.startSide * 4.3 : (Math.random() * 2 - 1) * 2.4;
+          ? 15.0 + rng() * 4.8
+          : 11.5 + rng() * 4.2;
+      c.lat = c.mode === 'darter' ? c.startSide * 4.3 : (rng() * 2 - 1) * 2.4;
       c.dartState = 'waiting';
       c.dartTimer = 0;
-      c.triggerDist = 18 + Math.random() * 34;
-      c.weaveFreq = 0.75 + Math.random() * 0.9;
-      c.phase = Math.random() * Math.PI * 2;
+      c.triggerDist = 18 + rng() * 34;
+      c.weaveFreq = 0.75 + rng() * 0.9;
+      c.phase = rng() * Math.PI * 2;
       c.warnCooldown = 0;
       c.hasPrevPos = false;
       placeOnSpline(c, c.s, c.lat, 0, 0, c.speed);
@@ -1417,18 +1439,18 @@ export function buildBelgradeTraffic(track, callbacks = {}) {
     for (let i = 0; i < potholeCount; i++) {
       const bandMin = 0.025 + (i / potholeCount) * 0.94;
       const bandSpan = 0.94 / potholeCount;
-      const frac = bandMin + Math.random() * bandSpan;
+      const frac = bandMin + rng() * bandSpan;
       const s = track.totalLength * frac;
       const pt = track.sampleAt(s);
       const maxOff = Math.max(1.4, pt.roadHalfWidth - 1.45);
-      const lat = (Math.random() * 2 - 1) * maxOff;
+      const lat = (rng() * 2 - 1) * maxOff;
       const px = pt.x + pt.rightX * lat;
       const pz = pt.z + pt.rightZ * lat;
       const py = pt.y + 0.055;
-      const sc = 0.78 + Math.random() * 0.58;
+      const sc = 0.78 + rng() * 0.58;
 
       dummy.position.set(px, py, pz);
-      dummy.rotation.set(0, Math.random() * Math.PI * 2, 0);
+      dummy.rotation.set(0, rng() * Math.PI * 2, 0);
       dummy.scale.set(sc, 1, sc);
       dummy.updateMatrix();
       phInst.setMatrixAt(i, dummy.matrix);
@@ -1597,14 +1619,417 @@ export function buildBelgradeTraffic(track, callbacks = {}) {
     return nextS;
   }
 
+  // ---- Courier Traffic Avoidance Helpers ----
+  const cHalfW = 0.48;
+  const cHalfL = 0.90;
+
+  const isLaneFreeForCourier = (sVal, latVal) => {
+    for (let i = 0; i < vehicles.length; i++) {
+      const v = vehicles[i];
+      if (!v.placed || v.turnoutPhase === 'exiting' || v.turnoutPhase === 'entering') continue;
+      const ds = Math.abs(signedDeltaS(sVal, v.s));
+      if (ds < v.halfL + cHalfL + 3.0 && Math.abs(latVal - v.lat) < v.halfW + cHalfW + 0.55) {
+        return false;
+      }
+    }
+    return true;
+  };
+
+  const steerCourierAroundTraffic = (c, desiredLat, desiredSpeed, maxLat) => {
+    let safeLat = clamp(desiredLat, -maxLat, maxLat);
+    let safeSpeed = desiredSpeed;
+
+    for (let i = 0; i < vehicles.length; i++) {
+      const v = vehicles[i];
+      if (!v.placed || v.turnoutPhase === 'exiting' || v.turnoutPhase === 'entering') continue;
+      const ds = signedDeltaS(c.s, v.s); // >0 means v is ahead of c
+      const lookAhead = v.halfL + cHalfL + 13.5;
+      const lookBehind = -(v.halfL + cHalfL + 2.5);
+      if (ds > lookBehind && ds < lookAhead) {
+        const minSep = v.halfW + cHalfW + 0.72;
+        if (Math.abs(safeLat - v.lat) < minSep || Math.abs(c.lat - v.lat) < minSep) {
+          const leftBypass = v.lat - (minSep + 0.25);
+          const rightBypass = v.lat + (minSep + 0.25);
+          const canLeft = leftBypass >= -maxLat && isLaneFreeForCourier(c.s, leftBypass);
+          const canRight = rightBypass <= maxLat && isLaneFreeForCourier(c.s, rightBypass);
+          if (canLeft && canRight) {
+            safeLat = Math.abs(c.lat - leftBypass) <= Math.abs(c.lat - rightBypass) ? leftBypass : rightBypass;
+          } else if (canLeft) {
+            safeLat = leftBypass;
+          } else if (canRight) {
+            safeLat = rightBypass;
+          } else if (ds > 0) {
+            // Boxed in behind a bus/tram/taxi -> brake cleanly behind it instead of phasing through!
+            const gap = ds - (v.halfL + cHalfL);
+            const vSpd = v.oncoming ? 0 : (v.curSpeed ?? v.speed);
+            if (gap < 5.5) {
+              safeSpeed = Math.min(safeSpeed, Math.max(0, vSpd * clamp((gap - 0.8) / 4.7, 0, 1)));
+            }
+          }
+        }
+      }
+    }
+    return { safeLat, safeSpeed };
+  };
+
+  const enforceCourierNonPenetration = (c, maxLat) => {
+    for (let i = 0; i < vehicles.length; i++) {
+      const v = vehicles[i];
+      if (!v.placed || v.turnoutPhase === 'exiting' || v.turnoutPhase === 'entering') continue;
+      const ds = signedDeltaS(c.s, v.s);
+      const sumL = v.halfL + cHalfL + 0.35;
+      const sumW = v.halfW + cHalfW + 0.28;
+      if (Math.abs(ds) < sumL && Math.abs(c.lat - v.lat) < sumW) {
+        const pushLeft = v.lat - (sumW + 0.08);
+        const pushRight = v.lat + (sumW + 0.08);
+        const leftOk = pushLeft >= -maxLat;
+        const rightOk = pushRight <= maxLat;
+        if (leftOk && (!rightOk || c.lat <= v.lat)) {
+          c.lat = pushLeft;
+        } else if (rightOk) {
+          c.lat = pushRight;
+        } else {
+          c.s = track.wrapS(v.s - (ds >= 0 ? sumL + 0.2 : -(sumL + 0.2)));
+        }
+      }
+    }
+  };
+
+  /**
+   * Advances all Belgrade vehicles (trams, buses, taxis) and couriers by `stepDt` at `stepTime`.
+   * When `deterministicMode` is active, this function is 100% independent of local `carState`
+   * and uses ONLY `rng()` + fixed `DET_SIM_DT` so every player sees identical vehicles & obstacles!
+   */
+  function stepKinematics(stepDt, stepTime, carState, isRacing = false) {
+    const cullCar = deterministicMode ? null : carState;
+
+    // 1. Vehicles
+    for (const v of vehicles) {
+      let curSpeed = v.speed;
+      if (v.kind === 'tram') {
+        const desired = Math.max(8.2, v.speed + Math.sin(stepTime * 0.4 + v.surgePhase) * v.surgeAmp);
+        if (v.turnoutPhase === 'exiting' && v.exitJunction) {
+          const jc = v.exitJunction;
+          curSpeed = Math.min(desired, 7.8);
+          v.turnoutDist += curSpeed * stepDt;
+          if (v.turnoutDist >= jc.totalLen - 4.0) {
+            if (v.entryJunction && checkSlicePassable(v.entryJunction.s + 6, v.lat, v.halfW, v.halfL, v).ok) {
+              v.turnoutPhase = 'entering';
+              v.turnoutDist = v.entryJunction.totalLen - 4.0;
+              v.s = v.entryJunction.s;
+              v.hasPrevPos = false;
+            } else {
+              v.turnoutDist = jc.totalLen - 4.0;
+              curSpeed = 0;
+            }
+          }
+          v.curSpeed = curSpeed;
+        } else if (v.turnoutPhase === 'entering' && v.entryJunction) {
+          const jc = v.entryJunction;
+          curSpeed = Math.min(desired, 7.8);
+          v.turnoutDist -= curSpeed * stepDt;
+          if (v.turnoutDist <= 0) {
+            v.turnoutPhase = 'main';
+            v.turnoutDist = 0;
+            v.s = jc.s;
+            const pt0 = track.sampleAt(v.s);
+            v.lat = 0.418 * pt0.roadHalfWidth;
+          }
+          v.curSpeed = curSpeed;
+        } else {
+          curSpeed = computeCorridorSafeSpeed(v, desired, stepDt);
+          const nextS = v.s + curSpeed * stepDt;
+          if (v.exitJunction && nextS >= v.exitJunction.s) {
+            v.turnoutPhase = 'exiting';
+            v.turnoutDist = nextS - v.exitJunction.s;
+            v.s = v.exitJunction.s;
+          } else {
+            const adv = advanceInSegments(v, nextS, cullCar);
+            if (adv.wrapped) v.hasPrevPos = false;
+            v.s = adv.s;
+            const pt = track.sampleAt(v.s);
+            const desiredRailLat = pt.surface === 'tram' ? 0.418 * pt.roadHalfWidth : clamp(pt.roadHalfWidth - 2.35, 1.85, 2.55);
+            v.lat += (desiredRailLat - v.lat) * clamp(stepDt * 3.0, 0, 1);
+          }
+        }
+      } else if (v.slavijaOnly) {
+        const desired = Math.max(0.8, v.speed + Math.sin(stepTime * 0.95 + v.surgePhase) * v.surgeAmp);
+        curSpeed = computeCorridorSafeSpeed(v, desired, stepDt);
+        v.s = track.wrapS(v.s + curSpeed * stepDt);
+        const pastSlEnd = signedDeltaS(slEnd, v.s) > 0 && signedDeltaS(slEnd, v.s) < 600;
+        if (pastSlEnd) {
+          const wrapTarget = slStart + (rng() * 14);
+          if (isSafeToRecycle(cullCar, v.s, wrapTarget)) {
+            const wrapCheck = checkSlicePassable(wrapTarget, v.baseLat, v.halfW, v.halfL, v);
+            if (wrapCheck.ok) {
+              v.s = wrapTarget;
+              v.hasPrevPos = false;
+            } else {
+              const altLanes = v.kind === 'bus' ? [-3.65, 3.65] : [-3.65, 0.0, 3.65];
+              for (const al of altLanes) {
+                if (checkSlicePassable(wrapTarget, al, v.halfW, v.halfL, v).ok) {
+                  v.baseLat = al;
+                  v.s = wrapTarget;
+                  v.hasPrevPos = false;
+                  break;
+                }
+              }
+            }
+          }
+        }
+        const ptSl = track.sampleAt(v.s);
+        const maxLatSl = Math.max(1.5, ptSl.roadHalfWidth - v.halfW - 0.35);
+        v.lat = clamp(v.baseLat + Math.sin(stepTime * 0.72 + v.surgePhase) * 0.24, -maxLatSl, maxLatSl);
+      } else if (v.oncoming) {
+        const desired = Math.max(9.0, v.speed + Math.sin(stepTime * 0.55 + v.surgePhase) * v.surgeAmp);
+        curSpeed = computeCorridorSafeSpeed(v, desired, stepDt);
+        const rawNext = track.wrapS(v.s - curSpeed * stepDt);
+        if (!isOncomingAllowed(rawNext)) {
+          const stepped = stepOncomingS(rawNext);
+          const candidate = resolveSafeWarpS(v, stepped, -1);
+          if (isSafeToRecycle(cullCar, v.s, candidate)) {
+            v.s = candidate;
+            v.hasPrevPos = false;
+          } else {
+            v.s = rawNext;
+          }
+        } else {
+          v.s = rawNext;
+        }
+        const pt = track.sampleAt(v.s);
+        const desiredLat = -(pt.roadHalfWidth - 1.55);
+        v.lat += (desiredLat - v.lat) * clamp(stepDt * 3.0, 0, 1);
+      } else {
+        const desired = Math.max(8.0, v.speed + Math.sin(stepTime * 0.45 + v.surgePhase) * v.surgeAmp);
+        curSpeed = computeCorridorSafeSpeed(v, desired, stepDt);
+        if (v.kind === 'bus' && v.corridors) {
+          const adv = advanceInSegments(v, v.s + curSpeed * stepDt, cullCar);
+          if (adv.wrapped) v.hasPrevPos = false;
+          v.s = adv.s;
+        } else {
+          const rawNext = track.wrapS(v.s + curSpeed * stepDt);
+          if (rawNext > kosStart && rawNext < kosEnd) {
+            const warpS = resolveSafeWarpS(v, kosEnd + 6, 1);
+            if (isSafeToRecycle(cullCar, v.s, warpS)) {
+              v.s = warpS;
+              v.hasPrevPos = false;
+            } else {
+              v.s = rawNext;
+            }
+          } else {
+            v.s = rawNext;
+          }
+        }
+        const pt = track.sampleAt(v.s);
+        const maxLat = Math.max(1.5, pt.roadHalfWidth - 1.55);
+
+        v.laneTimer -= stepDt;
+        if (v.laneTimer <= 0) {
+          v.laneTimer = 4.5 + rng() * 6.5;
+          if (v.kind === 'taxi' || rng() < 0.35) {
+            const target = rng() > 0.22 ? clamp(1.85 + rng() * 0.85, 1.55, maxLat) : clamp(0.65 + rng() * 0.65, 0.55, maxLat);
+            if (checkSlicePassable(v.s, target, v.halfW, v.halfL, v).ok) {
+              v.targetLat = target;
+            }
+          }
+        }
+        const clampedTarget = clamp(v.targetLat, -maxLat, maxLat);
+        const candLat = v.lat + (clampedTarget - v.lat) * clamp(stepDt * 1.8, 0, 1);
+        if (checkSlicePassable(v.s, candLat, v.halfW, v.halfL, v).ok) {
+          v.lat = candLat;
+        }
+      }
+      v.curSpeed = curSpeed;
+    }
+
+    // 2. Wolt & Glovo Couriers
+    for (const c of couriers) {
+      const ptC = track.sampleAt(c.s);
+      const maxLat = Math.max(2.0, ptC.roadHalfWidth - 0.8);
+
+      // In deterministic multiplayer mode, convert local-proximity darters to deterministic rhythmic weavers
+      // so every player sees every Wolt/Glovo scooter in the exact same spot!
+      const effMode = (deterministicMode && c.mode === 'darter') ? 'weaver' : c.mode;
+
+      if (effMode === 'weaver') {
+        const rawTargetLat = Math.sin(stepTime * c.weaveFreq + c.phase) * (maxLat * 0.76);
+        const { safeLat, safeSpeed } = steerCourierAroundTraffic(c, rawTargetLat, c.speed, maxLat);
+        const nextS = track.wrapS(c.s + safeSpeed * stepDt);
+        if (nextS > kosStart && nextS < kosEnd && isSafeToRecycle(cullCar, c.s, kosEnd + 6)) {
+          c.s = kosEnd + 6;
+          c.hasPrevPos = false;
+        } else {
+          c.s = nextS;
+        }
+        const dLat = (safeLat - c.lat) * clamp(stepDt * 4.5, 0, 1);
+        c.lat += dLat;
+        c.curSpeed = safeSpeed;
+        c.extraYaw = clamp(-dLat * 1.6, -0.5, 0.5);
+        enforceCourierNonPenetration(c, maxLat);
+      } else if (effMode === 'zipper') {
+        const rawTargetLat = Math.sin(stepTime * (c.weaveFreq * 1.45) + c.phase) * 1.35;
+        const { safeLat, safeSpeed } = steerCourierAroundTraffic(c, rawTargetLat, c.speed, maxLat);
+        const nextS = track.wrapS(c.s + safeSpeed * stepDt);
+        if (nextS > kosStart && nextS < kosEnd && isSafeToRecycle(cullCar, c.s, kosEnd + 6)) {
+          c.s = kosEnd + 6;
+          c.hasPrevPos = false;
+        } else {
+          c.s = nextS;
+        }
+        const dLat = (safeLat - c.lat) * clamp(stepDt * 5.0, 0, 1);
+        c.lat += dLat;
+        c.curSpeed = safeSpeed;
+        c.extraYaw = clamp(-dLat * 1.9, -0.5, 0.5);
+        enforceCourierNonPenetration(c, maxLat);
+      } else {
+        // Solo-mode proximity DARTER
+        let dsAhead = carState ? c.s - carState.s : 999;
+        if (dsAhead < -track.totalLength * 0.5) dsAhead += track.totalLength;
+        if (dsAhead > track.totalLength * 0.5) dsAhead -= track.totalLength;
+
+        if (c.dartState === 'waiting') {
+          c.lat = c.startSide * (maxLat + 0.35);
+          c.curSpeed = 0;
+          c.extraYaw = -c.startSide * 0.65;
+          if (
+            carState &&
+            isRacing &&
+            dsAhead > 14 &&
+            dsAhead < c.triggerDist &&
+            carState.speed > 10 &&
+            isLaneFreeForCourier(c.s, c.startSide * 1.2)
+          ) {
+            c.dartState = 'darting';
+            c.dartTimer = 0;
+            if (globalCourierCooldown <= 0) {
+              globalCourierCooldown = 2.4 + Math.random() * 1.0;
+              const txt = c.brand === 'wolt' ? nextWoltCallout() : nextGlovoCallout();
+              activeBubbles.push({ vehicle: c, text: txt, ttl: 2.3, kind: c.brand });
+              callbacks.onCourierDart?.(c, c.brand, txt);
+            }
+          }
+        } else if (c.dartState === 'darting') {
+          c.dartTimer += stepDt;
+          const rawTargetLat = -c.startSide * (maxLat * (0.28 + (c.phase % 0.45)));
+          const { safeLat, safeSpeed } = steerCourierAroundTraffic(c, rawTargetLat, c.speed, maxLat);
+          c.s = track.wrapS(c.s + safeSpeed * stepDt);
+          const stepLat = (safeLat - c.lat) * clamp(stepDt * 4.0, 0, 1);
+          c.lat += stepLat;
+          c.curSpeed = safeSpeed;
+          c.extraYaw = clamp(-stepLat * 3.0, -0.55, 0.55);
+          enforceCourierNonPenetration(c, maxLat);
+          if (c.dartTimer > 4.5) {
+            c.dartState = 'done';
+          }
+        } else {
+          const { safeLat, safeSpeed } = steerCourierAroundTraffic(c, c.lat, c.speed * 0.8, maxLat);
+          const nextS = track.wrapS(c.s + safeSpeed * stepDt);
+          if (nextS > kosStart && nextS < kosEnd && isSafeToRecycle(cullCar, c.s, kosEnd + 6)) {
+            c.s = kosEnd + 6;
+            c.hasPrevPos = false;
+          } else {
+            c.s = nextS;
+          }
+          c.lat += (safeLat - c.lat) * clamp(stepDt * 4.0, 0, 1);
+          c.curSpeed = safeSpeed;
+          c.extraYaw = 0;
+          enforceCourierNonPenetration(c, maxLat);
+          if (carState && Math.abs(dsAhead) > 190 && isSOutOfSight(carState, c.s, 235, 130, 190)) {
+            let nextSpot = pickRandomCityS(90);
+            for (let tries = 0; tries < 20; tries++) {
+              if (isSOutOfSight(carState, nextSpot, 240, 140, 200)) break;
+              nextSpot = pickRandomCityS(90);
+            }
+            if (isSOutOfSight(carState, nextSpot, 240, 140, 200)) {
+              c.s = nextSpot;
+              c.homeS = c.s;
+              c.startSide = rng() > 0.5 ? 1 : -1;
+              c.triggerDist = 18 + rng() * 34;
+              c.lat = c.startSide * 4.3;
+              c.dartState = 'waiting';
+              c.hasPrevPos = false;
+            }
+          }
+        }
+      }
+    }
+  }
+
+  function syncVisualMeshes(dt, subRem = 0) {
+    for (const v of vehicles) {
+      const curSpeed = v.curSpeed ?? v.speed;
+      if (v.kind === 'tram' && v.turnoutPhase === 'exiting' && v.exitJunction) {
+        const jc = v.exitJunction;
+        const d = clamp(v.turnoutDist + curSpeed * subRem, 0, jc.totalLen);
+        const tp = sampleTramTurnout(jc, d, false);
+        v.x = tp.x; v.y = tp.y; v.z = tp.z; v.yaw = tp.yaw;
+        v.vx = Math.sin(tp.yaw) * curSpeed; v.vy = 0; v.vz = Math.cos(tp.yaw) * curSpeed;
+        v.mesh.position.set(tp.x, tp.y, tp.z);
+        v.mesh.rotation.y = tp.yaw;
+      } else if (v.kind === 'tram' && v.turnoutPhase === 'entering' && v.entryJunction) {
+        const jc = v.entryJunction;
+        const d = clamp(v.turnoutDist - curSpeed * subRem, 0, jc.totalLen);
+        const tp = sampleTramTurnout(jc, d, true);
+        v.x = tp.x; v.y = tp.y; v.z = tp.z; v.yaw = tp.yaw;
+        v.vx = Math.sin(tp.yaw) * curSpeed; v.vy = 0; v.vz = Math.cos(tp.yaw) * curSpeed;
+        v.mesh.position.set(tp.x, tp.y, tp.z);
+        v.mesh.rotation.y = tp.yaw;
+      } else {
+        const dir = v.oncoming ? -1 : 1;
+        const renderS = subRem > 0 ? track.wrapS(v.s + dir * curSpeed * subRem) : v.s;
+        placeOnSpline(v, renderS, v.lat, v.oncoming ? Math.PI : 0, dt, curSpeed);
+      }
+    }
+    for (const c of couriers) {
+      const spd = c.curSpeed ?? c.speed;
+      const renderS = subRem > 0 ? track.wrapS(c.s + spd * subRem) : c.s;
+      placeOnSpline(c, renderS, c.lat, c.extraYaw || 0, dt, spd);
+    }
+  }
+
   // Initial randomized Belgrade world!
   randomizeAll();
+
+  const SYNC_CYCLE_SEC = 600; // 10-minute deterministic wrap so late joiners fast-forward in <20ms
+
+  function fastForwardTo(targetSec) {
+    const effTarget = ((Number(targetSec) || 0) % SYNC_CYCLE_SEC + SYNC_CYCLE_SEC) % SYNC_CYCLE_SEC;
+    if (effTarget < simTimeCursor - 0.5) {
+      // Wrapped past cycle or reset backward -> re-seed cleanly from t=0
+      seedRng(currentSeed);
+      randomizeAll();
+      simTimeCursor = 0;
+    }
+    while (simTimeCursor + DET_SIM_DT <= effTarget) {
+      simTimeCursor += DET_SIM_DT;
+      stepKinematics(DET_SIM_DT, simTimeCursor, null, false);
+    }
+    const rem = Math.max(0, effTarget - simTimeCursor);
+    syncVisualMeshes(0, rem);
+  }
 
   return {
     group,
     activeBubbles,
     vehicles,
-    reset: randomizeAll,
+    reset(seed, targetSimTime = 0) {
+      if (seed !== undefined && seed !== null) {
+        seedRng(seed);
+        deterministicMode = true;
+      } else {
+        deterministicMode = false;
+        seedRng(((Math.random() * 0x7fffffff) | 0) || 198045);
+      }
+      simTimeCursor = 0;
+      randomizeAll();
+      if (deterministicMode && targetSimTime > 0) {
+        fastForwardTo(targetSimTime);
+      }
+    },
+    setDeterministicMode(on) {
+      deterministicMode = !!on;
+    },
+    getSeed: () => currentSeed,
     getMinClearGap,
     getSnapshot() {
       return {
@@ -1628,10 +2053,33 @@ export function buildBelgradeTraffic(track, callbacks = {}) {
         if (activeBubbles[i].ttl <= 0) activeBubbles.splice(i, 1);
       }
 
+      // Advance world kinematics:
+      // - Multiplayer (deterministicMode): fixed 30Hz lockstep driven strictly by shared `timeSec`!
+      // - Solo: smooth variable-dt simulation with local proximity triggers.
+      if (deterministicMode) {
+        const effTarget = ((Number(timeSec) || 0) % SYNC_CYCLE_SEC + SYNC_CYCLE_SEC) % SYNC_CYCLE_SEC;
+        if (effTarget < simTimeCursor - 0.5) {
+          seedRng(currentSeed);
+          randomizeAll();
+          simTimeCursor = 0;
+        }
+        let guard = 0;
+        while (simTimeCursor + DET_SIM_DT <= effTarget && guard < 18000) {
+          simTimeCursor += DET_SIM_DT;
+          stepKinematics(DET_SIM_DT, simTimeCursor, null, false);
+          guard++;
+        }
+        const rem = Math.max(0, effTarget - simTimeCursor);
+        syncVisualMeshes(dt, rem);
+      } else {
+        stepKinematics(dt, timeSec, carState, isRacing);
+        syncVisualMeshes(dt, 0);
+      }
+
       const carVx = carState.vx || 0;
       const carVz = carState.vz || 0;
 
-      // 1. Update Belgrade Trams, Blue GSP Buses & Taxis (Slavija jam, roaming & oncoming boulevards)
+      // Local-only visibility culling, animations, spatial Doppler audio & player bump collisions
       const nearbySlavijaTaxis = [];
 
       for (const v of vehicles) {
@@ -1640,173 +2088,6 @@ export function buildBelgradeTraffic(track, callbacks = {}) {
         v.whooshCooldown = Math.max(0, v.whooshCooldown - dt);
         v.hornFlashTimer = Math.max(0, v.hornFlashTimer - dt);
         v.yellAnimTimer = Math.max(0, v.yellAnimTimer - dt);
-
-        let curSpeed = v.speed;
-        if (v.kind === 'tram') {
-          // Belgrade GSP Tram: smoothly enters/exits via real side-street curved rails on Nemanjina & Savamala!
-          const desired = Math.max(8.2, v.speed + Math.sin(timeSec * 0.4 + v.surgePhase) * v.surgeAmp);
-          const seg = v.corridors[0];
-
-          if (v.turnoutPhase === 'exiting' && v.exitJunction) {
-            const jc = v.exitJunction;
-            curSpeed = Math.min(desired, 7.8);
-            v.turnoutDist += curSpeed * dt;
-            if (v.turnoutDist >= jc.totalLen - 4.0) {
-              // Tucked deep inside exit side street -> emerge smoothly from entry side street!
-              if (v.entryJunction && checkSlicePassable(v.entryJunction.s + 6, v.lat, v.halfW, v.halfL, v).ok) {
-                v.turnoutPhase = 'entering';
-                v.turnoutDist = v.entryJunction.totalLen - 4.0;
-                v.s = v.entryJunction.s;
-                v.hasPrevPos = false;
-              } else {
-                v.turnoutDist = jc.totalLen - 4.0;
-                curSpeed = 0;
-              }
-            }
-            const tp = sampleTramTurnout(v.turnoutPhase === 'exiting' ? jc : v.entryJunction, v.turnoutDist, v.turnoutPhase === 'entering');
-            v.x = tp.x; v.y = tp.y; v.z = tp.z; v.yaw = tp.yaw;
-            v.vx = Math.sin(tp.yaw) * curSpeed; v.vy = 0; v.vz = Math.cos(tp.yaw) * curSpeed;
-            v.mesh.position.set(tp.x, tp.y, tp.z);
-            v.mesh.rotation.y = tp.yaw;
-          } else if (v.turnoutPhase === 'entering' && v.entryJunction) {
-            const jc = v.entryJunction;
-            curSpeed = Math.min(desired, 7.8);
-            v.turnoutDist -= curSpeed * dt;
-            if (v.turnoutDist <= 0) {
-              v.turnoutPhase = 'main';
-              v.turnoutDist = 0;
-              v.s = jc.s;
-              const pt0 = track.sampleAt(v.s);
-              v.lat = 0.418 * pt0.roadHalfWidth;
-              placeOnSpline(v, v.s, v.lat, 0, dt, curSpeed);
-            } else {
-              const tp = sampleTramTurnout(jc, v.turnoutDist, true);
-              v.x = tp.x; v.y = tp.y; v.z = tp.z; v.yaw = tp.yaw;
-              v.vx = Math.sin(tp.yaw) * curSpeed; v.vy = 0; v.vz = Math.cos(tp.yaw) * curSpeed;
-              v.mesh.position.set(tp.x, tp.y, tp.z);
-              v.mesh.rotation.y = tp.yaw;
-            }
-          } else {
-            curSpeed = computeCorridorSafeSpeed(v, desired, dt);
-            const nextS = v.s + curSpeed * dt;
-            if (v.exitJunction && nextS >= v.exitJunction.s) {
-              // Seamlessly transition onto the curved exit turnout rails into the side street!
-              v.turnoutPhase = 'exiting';
-              v.turnoutDist = nextS - v.exitJunction.s;
-              v.s = v.exitJunction.s;
-              const tp = sampleTramTurnout(v.exitJunction, v.turnoutDist, false);
-              v.x = tp.x; v.y = tp.y; v.z = tp.z; v.yaw = tp.yaw;
-              v.vx = Math.sin(tp.yaw) * curSpeed; v.vy = 0; v.vz = Math.cos(tp.yaw) * curSpeed;
-              v.mesh.position.set(tp.x, tp.y, tp.z);
-              v.mesh.rotation.y = tp.yaw;
-            } else {
-              const adv = advanceInSegments(v, nextS, carState);
-              if (adv.wrapped) v.hasPrevPos = false;
-              v.s = adv.s;
-              const pt = track.sampleAt(v.s);
-              const desiredRailLat = pt.surface === 'tram' ? 0.418 * pt.roadHalfWidth : clamp(pt.roadHalfWidth - 2.35, 1.85, 2.55);
-              v.lat += (desiredRailLat - v.lat) * clamp(dt * 3.0, 0, 1);
-              placeOnSpline(v, v.s, v.lat, 0, dt, curSpeed);
-            }
-          }
-        } else if (v.slavijaOnly) {
-          // Organic stop-and-go Slavija traffic jam waves — NEVER vanishes or pops in while player is near Slavija!
-          const desired = Math.max(0.8, v.speed + Math.sin(timeSec * 0.95 + v.surgePhase) * v.surgeAmp);
-          curSpeed = computeCorridorSafeSpeed(v, desired, dt);
-          v.s = track.wrapS(v.s + curSpeed * dt);
-          const pastSlEnd = signedDeltaS(slEnd, v.s) > 0 && signedDeltaS(slEnd, v.s) < 600;
-          if (pastSlEnd) {
-            const wrapTarget = slStart + (Math.random() * 14);
-            // Only recycle back to Slavija entrance when BOTH current pos & entrance are completely out of sight!
-            if (isSafeToRecycle(carState, v.s, wrapTarget)) {
-              const wrapCheck = checkSlicePassable(wrapTarget, v.baseLat, v.halfW, v.halfL, v);
-              if (wrapCheck.ok) {
-                v.s = wrapTarget;
-                v.hasPrevPos = false;
-              } else {
-                const altLanes = v.kind === 'bus' ? [-3.65, 3.65] : [-3.65, 0.0, 3.65];
-                for (const al of altLanes) {
-                  if (checkSlicePassable(wrapTarget, al, v.halfW, v.halfL, v).ok) {
-                    v.baseLat = al;
-                    v.s = wrapTarget;
-                    v.hasPrevPos = false;
-                    break;
-                  }
-                }
-              }
-            }
-          }
-          const ptSl = track.sampleAt(v.s);
-          const maxLatSl = Math.max(1.5, ptSl.roadHalfWidth - v.halfW - 0.35);
-          v.lat = clamp(v.baseLat + Math.sin(timeSec * 0.72 + v.surgePhase) * 0.24, -maxLatSl, maxLatSl);
-          placeOnSpline(v, v.s, v.lat, 0, dt, curSpeed);
-        } else if (v.oncoming) {
-          // Oncoming Belgrade taxi in outer left lane — NEVER teleports in view!
-          const desired = Math.max(9.0, v.speed + Math.sin(timeSec * 0.55 + v.surgePhase) * v.surgeAmp);
-          curSpeed = computeCorridorSafeSpeed(v, desired, dt);
-          const rawNext = track.wrapS(v.s - curSpeed * dt);
-          if (!isOncomingAllowed(rawNext)) {
-            const stepped = stepOncomingS(rawNext);
-            const candidate = resolveSafeWarpS(v, stepped, -1);
-            // Only jump across a restricted zone when BOTH current pos and destination are out of sight!
-            if (isSafeToRecycle(carState, v.s, candidate)) {
-              v.s = candidate;
-              v.hasPrevPos = false;
-            } else {
-              // Keep driving smoothly past the player until out of sight (never poof!)
-              v.s = rawNext;
-            }
-          } else {
-            v.s = rawNext;
-          }
-          const pt = track.sampleAt(v.s);
-          const desiredLat = -(pt.roadHalfWidth - 1.55);
-          v.lat += (desiredLat - v.lat) * clamp(dt * 3.0, 0, 1);
-          placeOnSpline(v, v.s, v.lat, Math.PI, dt, curSpeed);
-        } else {
-          // Corridor-bound Belgrade Blue Buses & dynamic roaming Taxis — NEVER pop/vanish in view!
-          const desired = Math.max(8.0, v.speed + Math.sin(timeSec * 0.45 + v.surgePhase) * v.surgeAmp);
-          curSpeed = computeCorridorSafeSpeed(v, desired, dt);
-          if (v.kind === 'bus' && v.corridors) {
-            const adv = advanceInSegments(v, v.s + curSpeed * dt, carState);
-            if (adv.wrapped) v.hasPrevPos = false;
-            v.s = adv.s;
-          } else {
-            const rawNext = track.wrapS(v.s + curSpeed * dt);
-            // Let roaming taxis drive naturally through Slavija! Only skip Košutnjak forest dirt when out of sight.
-            if (rawNext > kosStart && rawNext < kosEnd) {
-              const warpS = resolveSafeWarpS(v, kosEnd + 6, 1);
-              if (isSafeToRecycle(carState, v.s, warpS)) {
-                v.s = warpS;
-                v.hasPrevPos = false;
-              } else {
-                v.s = rawNext;
-              }
-            } else {
-              v.s = rawNext;
-            }
-          }
-          const pt = track.sampleAt(v.s);
-          const maxLat = Math.max(1.5, pt.roadHalfWidth - 1.55);
-
-          v.laneTimer -= dt;
-          if (v.laneTimer <= 0) {
-            v.laneTimer = 4.5 + Math.random() * 6.5;
-            if (v.kind === 'taxi' || Math.random() < 0.35) {
-              const target = Math.random() > 0.22 ? clamp(1.85 + Math.random() * 0.85, 1.55, maxLat) : clamp(0.65 + Math.random() * 0.65, 0.55, maxLat);
-              // Only commit the lane change if it preserves a >= MIN_PASSABLE_GAP corridor!
-              if (checkSlicePassable(v.s, target, v.halfW, v.halfL, v).ok) {
-                v.targetLat = target;
-              }
-            }
-          }
-          const clampedTarget = clamp(v.targetLat, -maxLat, maxLat);
-          const candLat = v.lat + (clampedTarget - v.lat) * clamp(dt * 1.8, 0, 1);
-          if (checkSlicePassable(v.s, candLat, v.halfW, v.halfL, v).ok) {
-            v.lat = candLat;
-          }
-          placeOnSpline(v, v.s, v.lat, 0, dt, curSpeed);
-        }
 
         const dx = v.x - carState.x;
         const dz = v.z - carState.z;
@@ -1853,7 +2134,6 @@ export function buildBelgradeTraffic(track, callbacks = {}) {
         const safeD = Math.max(dCar, 0.1);
         const ux = dx / safeD;
         const uz = dz / safeD;
-        // Positive closingSpeed = player and vehicle are rapidly approaching each other!
         const closingSpeed = (carVx - v.vx) * ux + (carVz - v.vz) * uz;
         const relSpeed = Math.hypot(carVx - v.vx, carVz - v.vz);
 
@@ -1861,7 +2141,6 @@ export function buildBelgradeTraffic(track, callbacks = {}) {
           nearbySlavijaTaxis.push({ v, dCar });
         }
 
-        // ---- A. EARLY APPROACH HORN BLAST (Starts 18-56m ahead so the LONG blast sweeps right through the Doppler flyby!) ----
         if (
           v.kind === 'taxi' &&
           v.honkCooldown <= 0 &&
@@ -1880,9 +2159,6 @@ export function buildBelgradeTraffic(track, callbacks = {}) {
           triggerTaxiHorn(v, pattern, 1.0);
         }
 
-        // ---- B. ANGRY TAXI DRIVER YELLING OUT THE WINDOW (Synced Serbian voice + Doppler + Fist wave + Bubble!) ----
-        // Triggers slightly ahead (~24-38m) when closing fast so the 1.8s shout bends pitch as you fly past,
-        // OR immediately when passing close (< 18m) in Slavija jam / side-by-side!
         const yellClosingTrigger = dCar < (v.oncoming ? 40 : 32) && closingSpeed > 12.5;
         const yellCloseTrigger = dCar < 17.5;
         if (
@@ -1900,13 +2176,11 @@ export function buildBelgradeTraffic(track, callbacks = {}) {
           triggerTaxiYell(v, false);
         }
 
-        // ---- C. HIGH-SPEED FLYBY AERODYNAMIC WHOOSH ----
         if (dCar < 8.8 && relSpeed > 19.0 && v.whooshCooldown <= 0) {
           v.whooshCooldown = 4.5;
           callbacks.onFlybyWhoosh?.(v, clamp(relSpeed / 42, 0.35, 1.0));
         }
 
-        // ---- D. GSP BUS APPROACH HORN & CALLOUT ----
         if (v.kind === 'bus' && dCar < 36 && closingSpeed > 10 && v.honkCooldown <= 0) {
           v.honkCooldown = 9.0 + Math.random() * 3.0;
           callbacks.onBusNear?.(v, v.label, null);
@@ -1922,7 +2196,6 @@ export function buildBelgradeTraffic(track, callbacks = {}) {
           }
         }
 
-        // ---- D2. BELGRADE TRAM APPROACH BELL ("CING-CING!") & CALLOUT ----
         if (v.kind === 'tram' && dCar < 40 && closingSpeed > 9 && v.honkCooldown <= 0) {
           v.honkCooldown = 8.0 + Math.random() * 3.0;
           callbacks.onTramNear?.(v, v.label, null);
@@ -1972,7 +2245,6 @@ export function buildBelgradeTraffic(track, callbacks = {}) {
         }
       }
 
-      // ---- E. LIVING SLAVIJA ROUNDABOUT IMPATIENT HONKING CHORUS (3D Spatial + Doppler!) ----
       if (isRacing && nearbySlavijaTaxis.length > 0) {
         slavijaAmbientTimer -= dt;
         if (slavijaAmbientTimer <= 0) {
@@ -1986,186 +2258,8 @@ export function buildBelgradeTraffic(track, callbacks = {}) {
         }
       }
 
-      // 2. Update Wolt & Glovo Delivery Riders (with full bus/tram/taxi avoidance & off-screen-only respawn!)
-      const cHalfW = 0.48;
-      const cHalfL = 0.90;
-
-      const isLaneFreeForCourier = (sVal, latVal) => {
-        for (let i = 0; i < vehicles.length; i++) {
-          const v = vehicles[i];
-          if (!v.placed || v.turnoutPhase === 'exiting' || v.turnoutPhase === 'entering') continue;
-          const ds = Math.abs(signedDeltaS(sVal, v.s));
-          if (ds < v.halfL + cHalfL + 3.0 && Math.abs(latVal - v.lat) < v.halfW + cHalfW + 0.55) {
-            return false;
-          }
-        }
-        return true;
-      };
-
-      const steerCourierAroundTraffic = (c, desiredLat, desiredSpeed, maxLat) => {
-        let safeLat = clamp(desiredLat, -maxLat, maxLat);
-        let safeSpeed = desiredSpeed;
-
-        for (let i = 0; i < vehicles.length; i++) {
-          const v = vehicles[i];
-          if (!v.placed || v.turnoutPhase === 'exiting' || v.turnoutPhase === 'entering') continue;
-          const ds = signedDeltaS(c.s, v.s); // >0 means v is ahead of c
-          const lookAhead = v.halfL + cHalfL + 13.5;
-          const lookBehind = -(v.halfL + cHalfL + 2.5);
-          if (ds > lookBehind && ds < lookAhead) {
-            const minSep = v.halfW + cHalfW + 0.72;
-            if (Math.abs(safeLat - v.lat) < minSep || Math.abs(c.lat - v.lat) < minSep) {
-              const leftBypass = v.lat - (minSep + 0.25);
-              const rightBypass = v.lat + (minSep + 0.25);
-              const canLeft = leftBypass >= -maxLat && isLaneFreeForCourier(c.s, leftBypass);
-              const canRight = rightBypass <= maxLat && isLaneFreeForCourier(c.s, rightBypass);
-              if (canLeft && canRight) {
-                safeLat = Math.abs(c.lat - leftBypass) <= Math.abs(c.lat - rightBypass) ? leftBypass : rightBypass;
-              } else if (canLeft) {
-                safeLat = leftBypass;
-              } else if (canRight) {
-                safeLat = rightBypass;
-              } else if (ds > 0) {
-                // Boxed in behind a bus/tram/taxi -> brake cleanly behind it instead of phasing through!
-                const gap = ds - (v.halfL + cHalfL);
-                const vSpd = v.oncoming ? 0 : (v.curSpeed ?? v.speed);
-                if (gap < 5.5) {
-                  safeSpeed = Math.min(safeSpeed, Math.max(0, vSpd * clamp((gap - 0.8) / 4.7, 0, 1)));
-                }
-              }
-            }
-          }
-        }
-        return { safeLat, safeSpeed };
-      };
-
-      const enforceCourierNonPenetration = (c, maxLat) => {
-        for (let i = 0; i < vehicles.length; i++) {
-          const v = vehicles[i];
-          if (!v.placed || v.turnoutPhase === 'exiting' || v.turnoutPhase === 'entering') continue;
-          const ds = signedDeltaS(c.s, v.s);
-          const sumL = v.halfL + cHalfL + 0.35;
-          const sumW = v.halfW + cHalfW + 0.28;
-          if (Math.abs(ds) < sumL && Math.abs(c.lat - v.lat) < sumW) {
-            // Prefer lateral push outside the bus/tram/taxi; fall back to longitudinal separation behind it
-            const pushLeft = v.lat - (sumW + 0.08);
-            const pushRight = v.lat + (sumW + 0.08);
-            const leftOk = pushLeft >= -maxLat;
-            const rightOk = pushRight <= maxLat;
-            if (leftOk && (!rightOk || c.lat <= v.lat)) {
-              c.lat = pushLeft;
-            } else if (rightOk) {
-              c.lat = pushRight;
-            } else {
-              c.s = track.wrapS(v.s - (ds >= 0 ? sumL + 0.2 : -(sumL + 0.2)));
-            }
-          }
-        }
-      };
-
       for (const c of couriers) {
         c.warnCooldown = Math.max(0, c.warnCooldown - dt);
-        const ptC = track.sampleAt(c.s);
-        const maxLat = Math.max(2.0, ptC.roadHalfWidth - 0.8);
-
-        if (c.mode === 'weaver') {
-          const rawTargetLat = Math.sin(timeSec * c.weaveFreq + c.phase) * (maxLat * 0.76);
-          const { safeLat, safeSpeed } = steerCourierAroundTraffic(c, rawTargetLat, c.speed, maxLat);
-          const nextS = track.wrapS(c.s + safeSpeed * dt);
-          if (nextS > kosStart && nextS < kosEnd && isSafeToRecycle(carState, c.s, kosEnd + 6)) {
-            c.s = kosEnd + 6;
-            c.hasPrevPos = false;
-          } else {
-            c.s = nextS;
-          }
-          const dLat = (safeLat - c.lat) * clamp(dt * 4.5, 0, 1);
-          c.lat += dLat;
-          enforceCourierNonPenetration(c, maxLat);
-          placeOnSpline(c, c.s, c.lat, clamp(-dLat * 1.6, -0.5, 0.5), dt, safeSpeed);
-        } else if (c.mode === 'zipper') {
-          // Fast Belgrade lane-splitter cutting near center & swerving cleanly around buses/taxis!
-          const rawTargetLat = Math.sin(timeSec * (c.weaveFreq * 1.45) + c.phase) * 1.35;
-          const { safeLat, safeSpeed } = steerCourierAroundTraffic(c, rawTargetLat, c.speed, maxLat);
-          const nextS = track.wrapS(c.s + safeSpeed * dt);
-          if (nextS > kosStart && nextS < kosEnd && isSafeToRecycle(carState, c.s, kosEnd + 6)) {
-            c.s = kosEnd + 6;
-            c.hasPrevPos = false;
-          } else {
-            c.s = nextS;
-          }
-          const dLat = (safeLat - c.lat) * clamp(dt * 5.0, 0, 1);
-          c.lat += dLat;
-          enforceCourierNonPenetration(c, maxLat);
-          placeOnSpline(c, c.s, c.lat, clamp(-dLat * 1.9, -0.5, 0.5), dt, safeSpeed);
-        } else {
-          // DARTER: hides near curb, jumps out at randomized distance ONLY when no bus/tram is right beside it!
-          let dsAhead = c.s - carState.s;
-          if (dsAhead < -track.totalLength * 0.5) dsAhead += track.totalLength;
-          if (dsAhead > track.totalLength * 0.5) dsAhead -= track.totalLength;
-
-          if (c.dartState === 'waiting') {
-            c.lat = c.startSide * (maxLat + 0.35);
-            placeOnSpline(c, c.s, c.lat, -c.startSide * 0.65, dt, 0);
-            if (
-              isRacing &&
-              dsAhead > 14 &&
-              dsAhead < c.triggerDist &&
-              carState.speed > 10 &&
-              isLaneFreeForCourier(c.s, c.startSide * 1.2)
-            ) {
-              c.dartState = 'darting';
-              c.dartTimer = 0;
-              if (globalCourierCooldown <= 0) {
-                globalCourierCooldown = 2.4 + Math.random() * 1.0;
-                const txt = c.brand === 'wolt' ? nextWoltCallout() : nextGlovoCallout();
-                activeBubbles.push({ vehicle: c, text: txt, ttl: 2.3, kind: c.brand });
-                callbacks.onCourierDart?.(c, c.brand, txt);
-              }
-            }
-          } else if (c.dartState === 'darting') {
-            c.dartTimer += dt;
-            const rawTargetLat = -c.startSide * (maxLat * (0.28 + (c.phase % 0.45)));
-            const { safeLat, safeSpeed } = steerCourierAroundTraffic(c, rawTargetLat, c.speed, maxLat);
-            c.s = track.wrapS(c.s + safeSpeed * dt);
-            const stepLat = (safeLat - c.lat) * clamp(dt * 4.0, 0, 1);
-            c.lat += stepLat;
-            enforceCourierNonPenetration(c, maxLat);
-            placeOnSpline(c, c.s, c.lat, clamp(-stepLat * 3.0, -0.55, 0.55), dt, safeSpeed);
-            if (c.dartTimer > 4.5) {
-              c.dartState = 'done';
-            }
-          } else {
-            const { safeLat, safeSpeed } = steerCourierAroundTraffic(c, c.lat, c.speed * 0.8, maxLat);
-            const nextS = track.wrapS(c.s + safeSpeed * dt);
-            if (nextS > kosStart && nextS < kosEnd && isSafeToRecycle(carState, c.s, kosEnd + 6)) {
-              c.s = kosEnd + 6;
-              c.hasPrevPos = false;
-            } else {
-              c.s = nextS;
-            }
-            c.lat += (safeLat - c.lat) * clamp(dt * 4.0, 0, 1);
-            enforceCourierNonPenetration(c, maxLat);
-            placeOnSpline(c, c.s, c.lat, 0, dt, safeSpeed);
-            // Once passed far behind AND completely out of sight, re-spawn at an out-of-sight Belgrade spot!
-            if (Math.abs(dsAhead) > 190 && isSOutOfSight(carState, c.s, 235, 130, 190)) {
-              let nextSpot = pickRandomCityS(90);
-              for (let tries = 0; tries < 20; tries++) {
-                if (isSOutOfSight(carState, nextSpot, 240, 140, 200)) break;
-                nextSpot = pickRandomCityS(90);
-              }
-              if (isSOutOfSight(carState, nextSpot, 240, 140, 200)) {
-                c.s = nextSpot;
-                c.homeS = c.s;
-                c.startSide = Math.random() > 0.5 ? 1 : -1;
-                c.triggerDist = 18 + Math.random() * 34;
-                c.lat = c.startSide * 4.3;
-                c.dartState = 'waiting';
-                c.hasPrevPos = false;
-              }
-            }
-          }
-        }
-
         if (isRacing && resolvePlayerBumpOBB(carState, c, 0.48, 0.90, true)) {
           if (c.warnCooldown <= 0) {
             c.warnCooldown = 3.0;

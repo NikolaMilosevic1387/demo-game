@@ -74,6 +74,7 @@ export function createInputController(callbacks = {}) {
       if (code === 'KeyR') callbacks.onRestart?.();
       if (code === 'KeyC') callbacks.onCamera?.();
       if (code === 'KeyM') callbacks.onRadio?.();
+      if (code === 'KeyN') callbacks.onRadioToggle?.();
       if (code === 'KeyF') callbacks.onFullscreen?.();
       if (code === 'Escape') callbacks.onMenu?.();
     }

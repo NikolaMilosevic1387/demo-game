@@ -106,13 +106,18 @@ export function createYugoPhysics(track, events = {}) {
     impactShake: 0,
   };
 
-  function resetToStart() {
-    const startS = track.wrapS(track.totalLength - 8.0);
+  function resetToStart(gridSlot = 0, useF2Grid = false) {
+    const slot = Math.max(0, Number(gridSlot) || 0);
+    const backDist = useF2Grid ? (6.5 + slot * 4.4) : 8.0;
+    const latOffset = useF2Grid ? (slot % 2 === 0 ? -2.2 : 2.2) : 0;
+    const startS = track.wrapS(track.totalLength - backDist);
     const pt = track.sampleAt(startS);
+    const rx = -Math.cos(pt.yaw);
+    const rz = Math.sin(pt.yaw);
 
-    state.x = pt.x;
+    state.x = pt.x + rx * latOffset;
     state.y = pt.y;
-    state.z = pt.z;
+    state.z = pt.z + rz * latOffset;
     state.vx = 0;
     state.vz = 0;
     state.yaw = pt.yaw;
@@ -145,7 +150,7 @@ export function createYugoPhysics(track, events = {}) {
 
     state.s = startS;
     state.prevS = startS;
-    state.totalProgress = -8.0;
+    state.totalProgress = -backDist;
     state.sector = 1;
     state.passedS1 = false;
     state.passedS2 = false;

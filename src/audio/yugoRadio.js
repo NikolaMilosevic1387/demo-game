@@ -84,7 +84,7 @@ function createShuffleBag(count) {
   };
 }
 
-export function createYugoRadio() {
+export function createYugoRadio(callbacks = {}) {
   let ctx = null;
   let masterRadioGain = null;
   let sfxGain = null;
@@ -109,6 +109,11 @@ export function createYugoRadio() {
   let cerakFailedCount = 0;
   let cerakUsingFallback = false;
   let manualPressCount = 0;
+  let roomSeq = 0;
+  let roomSyncedMode = null;
+  let pendingCerakSeekSec = null;
+  let clockOffsetMs = 0;
+  let pendingRemoteState = null; // applied once decks are unlocked/created
 
   const decks = {
     lola: { audio: null, gain: null, playing: false, connected: false },
@@ -136,13 +141,46 @@ export function createYugoRadio() {
     }
   }
 
-  function loadCerakTrack(idx, autoPlay = false) {
+  function seekCerakTo(sec) {
     const d = decks.cerak;
-    cerakTrackIdx = ((idx % CERAK_PLAYLIST.length) + CERAK_PLAYLIST.length) % CERAK_PLAYLIST.length;
+    if (!Number.isFinite(sec) || sec < 0) return;
+    if (!d.audio) {
+      pendingCerakSeekSec = sec;
+      return;
+    }
+    if (d.audio.readyState >= 1) {
+      const dur = Number.isFinite(d.audio.duration) && d.audio.duration > 0 ? d.audio.duration : null;
+      const target = dur ? (sec % Math.max(1, dur)) : sec;
+      if (Math.abs((d.audio.currentTime || 0) - target) > 1.5) {
+        try {
+          d.audio.currentTime = target;
+        } catch {
+          pendingCerakSeekSec = target;
+        }
+      }
+      pendingCerakSeekSec = null;
+    } else {
+      pendingCerakSeekSec = sec;
+    }
+  }
+
+  function loadCerakTrack(idx, autoPlay = false, startAtSec = 0) {
+    const d = decks.cerak;
+    const nextIdx = ((idx % CERAK_PLAYLIST.length) + CERAK_PLAYLIST.length) % CERAK_PLAYLIST.length;
+    const sameTrack = nextIdx === cerakTrackIdx && !cerakUsingFallback && d.audio && d.audio.getAttribute('src') === CERAK_PLAYLIST[nextIdx].url;
+    cerakTrackIdx = nextIdx;
     cerakUsingFallback = false;
-    if (!d.audio) return;
-    d.audio.src = CERAK_PLAYLIST[cerakTrackIdx].url;
-    d.audio.currentTime = 0;
+    if (!d.audio) {
+      pendingCerakSeekSec = startAtSec > 0 ? startAtSec : null;
+      return;
+    }
+    if (!sameTrack) {
+      d.audio.src = CERAK_PLAYLIST[cerakTrackIdx].url;
+      pendingCerakSeekSec = startAtSec > 0 ? startAtSec : null;
+      try { d.audio.currentTime = 0; } catch { /* ignore until loadedmetadata */ }
+    } else if (startAtSec > 0) {
+      seekCerakTo(startAtSec);
+    }
     if (autoPlay && unlocked && enabled) {
       d.audio.play().catch(() => {});
     }
@@ -188,9 +226,22 @@ export function createYugoRadio() {
     audio.src = CERAK_PLAYLIST[cerakTrackIdx].url;
     audio.volume = 1.0;
 
-    // Seamless SHUFFLED Crni Cerak playlist: randomly picks a fresh track every time one ends!
+    // Apply pending seek once track metadata is ready (for synced multiplayer playback!)
+    audio.addEventListener('loadedmetadata', () => {
+      if (pendingCerakSeekSec !== null) {
+        const target = pendingCerakSeekSec;
+        pendingCerakSeekSec = null;
+        seekCerakTo(target);
+      }
+    });
+
+    // Seamless SHUFFLED Crni Cerak playlist: if playing room-synced Cerak, let server advance;
+    // if playing local Cerak zone music, advance locally so Crni Cerak NEVER stops after 1 track!
     audio.addEventListener('ended', () => {
       if (enabled && activeStationId() === 'cerak' && !cerakUsingFallback) {
+        if (roomSyncedMode === 'cerak' && manualStation === 'cerak' && callbacks.onTrackEnded?.(roomSeq)) {
+          return;
+        }
         loadCerakTrack(cerakBag.next(), true);
       }
     });
@@ -420,7 +471,63 @@ export function createYugoRadio() {
     setupCerakDeck();
     unlocked = true;
 
+    if (pendingRemoteState) {
+      const { radioState, serverNow } = pendingRemoteState;
+      pendingRemoteState = null;
+      applyRemoteStateInternal(radioState, serverNow, true);
+    }
+
     applyCrossfade(0.4);
+  }
+
+  function getSyncState() {
+    return {
+      mode: activeStationId(),
+      lolaIdx: lolaStationIdx,
+      cerakIdx: cerakTrackIdx,
+      seq: roomSeq,
+    };
+  }
+
+  function applyRemoteStateInternal(radioState, serverNow, silent = false) {
+    if (!radioState || (radioState.mode !== 'lola' && radioState.mode !== 'cerak')) return false;
+    if (Number.isFinite(serverNow)) {
+      clockOffsetMs = serverNow - Date.now();
+    }
+    const prevMode = activeStationId();
+    const prevLola = lolaStationIdx;
+    const prevCerak = cerakTrackIdx;
+
+    const nextMode = radioState.mode === 'cerak' ? 'cerak' : 'lola';
+    const nextLola = ((Number(radioState.lolaIdx) || 0) % LOLA_STATIONS.length + LOLA_STATIONS.length) % LOLA_STATIONS.length;
+    const nextCerak = ((Number(radioState.cerakIdx) || 0) % CERAK_PLAYLIST.length + CERAK_PLAYLIST.length) % CERAK_PLAYLIST.length;
+
+    roomSeq = Number(radioState.seq) || roomSeq;
+    roomSyncedMode = nextMode;
+    manualStation = nextMode;
+    manualPressCount = 0;
+
+    const elapsedSec = Number.isFinite(radioState.trackStartedAt)
+      ? Math.max(0, (Date.now() + clockOffsetMs - radioState.trackStartedAt) / 1000)
+      : 0;
+
+    const changed = nextMode !== prevMode || (nextMode === 'cerak' ? nextCerak !== prevCerak : nextLola !== prevLola);
+
+    if (nextMode === 'lola') {
+      if (nextLola !== prevLola || !decks.lola.audio?.src) {
+        loadLolaStation(nextLola, unlocked && enabled);
+      }
+      cerakTrackIdx = nextCerak;
+    } else {
+      lolaStationIdx = nextLola;
+      loadCerakTrack(nextCerak, unlocked && enabled, elapsedSec);
+    }
+
+    if (changed && !silent && enabled) {
+      playTuningStatic(0.24, 0.2);
+    }
+    applyCrossfade(0.32);
+    return changed;
   }
 
   // ---- Belgrade Street SFX (Taxi Horn, Bus Air Horn, Scooter Bell, Pothole Thud) ----
@@ -525,6 +632,25 @@ export function createYugoRadio() {
   return {
     unlock,
     /**
+     * Applies authoritative multiplayer room radio state so everyone in the room hears the same music.
+     */
+    applyRemoteState(radioState, serverNow, { silent = false } = {}) {
+      if (!radioState) return false;
+      if (!unlocked) {
+        // Store so it applies seamlessly the instant audio unlocks
+        pendingRemoteState = { radioState, serverNow };
+        const nextMode = radioState.mode === 'cerak' ? 'cerak' : 'lola';
+        roomSyncedMode = nextMode;
+        manualStation = nextMode;
+        lolaStationIdx = ((Number(radioState.lolaIdx) || 0) % LOLA_STATIONS.length + LOLA_STATIONS.length) % LOLA_STATIONS.length;
+        cerakTrackIdx = ((Number(radioState.cerakIdx) || 0) % CERAK_PLAYLIST.length + CERAK_PLAYLIST.length) % CERAK_PLAYLIST.length;
+        roomSeq = Number(radioState.seq) || roomSeq;
+        return true;
+      }
+      return applyRemoteStateInternal(radioState, serverNow, silent);
+    },
+    getSyncState,
+    /**
      * Picks a brand-new random Crni Cerak song & random live Serbian Narodnjaci station
      * on each new race / restart so every run feels completely fresh!
      */
@@ -535,6 +661,7 @@ export function createYugoRadio() {
       loadCerakTrack(cerakBag.next(), false);
       loadLolaStation(lolaBag.next(), unlocked && enabled);
       applyCrossfade(0.35);
+      callbacks.onStationChange?.(getSyncState());
     },
     setEnabled(val) {
       enabled = !!val;
@@ -554,44 +681,34 @@ export function createYugoRadio() {
     },
     /**
      * Press M or click Radio HUD pill to shuffle/skip stations & tracks!
-     *  - Outside Cerak: switches live narodnjaci -> random Crni Cerak -> next random Crni Cerak -> OFF
-     *  - Inside Cerak: skips through random Crni Cerak bangers -> live narodnjaci -> OFF
+     * (Use the dedicated ON/OFF button or N key to turn the radio on/off.)
      */
     cycleStation() {
       unlock();
       if (!enabled) {
         enabled = true;
-        manualStation = null;
-        manualPressCount = 0;
-        if (zoneMode === 'cerak') loadCerakTrack(cerakBag.next(), true);
-        else loadLolaStation(lolaBag.next(), true);
       } else {
         manualPressCount++;
         if (activeStationId() === 'lola') {
           if (manualPressCount === 1) {
-            // Switch to another live Serbian narodnjaci station first!
             manualStation = 'lola';
             loadLolaStation(lolaBag.next(), true);
           } else {
-            // Then jump straight into a random Crni Cerak track!
             manualStation = 'cerak';
             loadCerakTrack(cerakBag.next(), true);
           }
         } else if (manualPressCount < 5) {
-          // Skip to another RANDOM Crni Cerak track from the 20-track shuffle bag!
           manualStation = 'cerak';
           loadCerakTrack(cerakBag.next(), true);
-        } else if (manualPressCount === 5) {
-          manualStation = 'lola';
-          loadLolaStation(lolaBag.next(), true);
         } else {
-          enabled = false;
-          manualStation = null;
+          manualStation = 'lola';
           manualPressCount = 0;
+          loadLolaStation(lolaBag.next(), true);
         }
       }
       if (enabled) playTuningStatic(0.24, 0.22);
       applyCrossfade(0.3);
+      callbacks.onStationChange?.(getSyncState());
       return this.getStationInfo();
     },
     setZone(isCerak) {

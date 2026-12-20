@@ -83,6 +83,8 @@ export function createHUD(track, callbacks) {
   el('hudRestartBtn').addEventListener('click', blurThen(() => callbacks.onRestart?.()));
   el('hudCamBtn').addEventListener('click', blurThen(() => callbacks.onCamera?.()));
   el('hudRadioBtn')?.addEventListener('click', blurThen(() => callbacks.onRadio?.()));
+  el('hudRadioToggleBtn')?.addEventListener('click', blurThen(() => callbacks.onRadioToggle?.()));
+  el('radioToggleTitle')?.addEventListener('click', blurThen(() => callbacks.onRadioToggle?.()));
   el('finishRetryBtn').addEventListener('click', blurThen(() => callbacks.onRestart?.()));
   el('finishMenuBtn').addEventListener('click', blurThen(() => callbacks.onMenu?.()));
 
@@ -91,6 +93,11 @@ export function createHUD(track, callbacks) {
   const mpRoomInput = el('mpRoomInput');
   const mpJoinBtn = el('mpJoinBtn');
   const mpCopyBtn = el('mpCopyBtn');
+  const mpGridControls = el('mpGridControls');
+  const mpReadyBtn = el('mpReadyBtn');
+  const mpStartAllBtn = el('mpStartAllBtn');
+  const mpLobbyHint = el('mpLobbyHint');
+  const hudGridStartBtn = el('hudGridStartBtn');
   const mpStatusBadge = el('mpStatusBadge');
   const domMpLabelsLayer = el('mpLabelsLayer');
   const domMpBoard = el('hudMpBoard');
@@ -146,6 +153,10 @@ export function createHUD(track, callbacks) {
       window.prompt('Kopiraj link sobe:', url);
     }
   }));
+
+  mpReadyBtn?.addEventListener('click', blurThen(() => callbacks.onMpReadyToggle?.()));
+  mpStartAllBtn?.addEventListener('click', blurThen(() => callbacks.onMpForceStart?.()));
+  hudGridStartBtn?.addEventListener('click', blurThen(() => callbacks.onMpForceStart?.()));
 
   const soundBtn = el('soundToggleTitle');
   soundBtn.addEventListener('click', () => {
@@ -457,6 +468,8 @@ export function createHUD(track, callbacks) {
   const domWrongWay = el('wrongWayBadge');
   const domProgPct = el('hudProgressPct');
   const domRadioBtn = el('hudRadioBtn');
+  const domRadioToggleBtn = el('hudRadioToggleBtn');
+  const domRadioToggleTitle = el('radioToggleTitle');
   const domRadioText = el('hudRadioText');
   const domEqBars = el('hudEqBars') ? Array.from(el('hudEqBars').children) : [];
   const domSpeechLayer = el('speechLayer');
@@ -560,7 +573,8 @@ export function createHUD(track, callbacks) {
     },
     updateMultiplayerStatus(info) {
       if (!mpStatusBadge) return;
-      if (info.status === 'online') {
+      const isOnline = info.status === 'online';
+      if (isOnline) {
         mpStatusBadge.className = 'mp-status-pill online';
         const pingTxt = info.pingMs !== null ? ` · ${info.pingMs}ms` : '';
         mpStatusBadge.textContent = `ONLINE · ${info.online}${pingTxt}`;
@@ -571,9 +585,38 @@ export function createHUD(track, callbacks) {
         mpStatusBadge.className = 'mp-status-pill offline';
         mpStatusBadge.textContent = 'OFFLINE · SOLO';
       }
+      if (mpGridControls) mpGridControls.classList.toggle('hidden', !isOnline);
+      if (hudGridStartBtn) hudGridStartBtn.classList.toggle('hidden', !isOnline);
+      if (mpReadyBtn) {
+        mpReadyBtn.classList.toggle('is-ready', !!info.ready);
+        mpReadyBtn.textContent = info.ready ? 'READY ✓' : 'READY';
+      }
+      if (mpLobbyHint) {
+        if (isOnline && Array.isArray(info.lobby) && info.lobby.length > 0) {
+          mpLobbyHint.classList.remove('hidden');
+          const readyCount = info.lobby.filter((p) => p.ready).length;
+          mpLobbyHint.textContent = `GRID ${readyCount}/${info.lobby.length}: ` +
+            info.lobby.map((p) => `P${p.slot + 1} ${p.name}${p.ready ? '✓' : ''}`).join(' · ');
+        } else {
+          mpLobbyHint.classList.add('hidden');
+        }
+      }
       if (domMpRoom) domMpRoom.textContent = info.room || 'BEOGRAD';
-      if (domMpPing) domMpPing.textContent = info.pingMs !== null ? `${info.pingMs}ms` : '--ms';
-      if (domMpBoard && info.status !== 'online') {
+      if (domMpPing) {
+        if (info.pingMs !== null) {
+          domMpPing.textContent = `${info.pingMs}ms`;
+          const tier = info.pingMs < 75 ? 'ping-good' : info.pingMs < 135 ? 'ping-warn' : 'ping-bad';
+          domMpPing.className = `mono-val ${tier}`;
+          const jitter = Number.isFinite(info.jitterMs) ? info.jitterMs : 0;
+          const buf = Number.isFinite(info.interpDelayMs) ? info.interpDelayMs : 0;
+          domMpPing.title = `Ping ${info.pingMs}ms · Jitter ±${jitter}ms · Buffer ${buf}ms`;
+        } else {
+          domMpPing.textContent = '--ms';
+          domMpPing.className = 'mono-val';
+          domMpPing.title = '';
+        }
+      }
+      if (domMpBoard && !isOnline) {
         domMpBoard.classList.add('hidden');
       }
     },
@@ -627,6 +670,17 @@ export function createHUD(track, callbacks) {
         domMpList.appendChild(row);
       }
     },
+    updateRadioToggleUI(isOn) {
+      if (domRadioToggleBtn) {
+        domRadioToggleBtn.textContent = isOn ? '🔊 ON' : '🔇 OFF';
+        domRadioToggleBtn.classList.toggle('is-off', !isOn);
+        domRadioToggleBtn.setAttribute('aria-pressed', String(!!isOn));
+      }
+      if (domRadioToggleTitle) {
+        domRadioToggleTitle.textContent = isOn ? 'RADIO: ON' : 'RADIO: OFF';
+        domRadioToggleTitle.classList.toggle('btn-active', !!isOn);
+      }
+    },
     updateRadioUI(stationInfo, beatState) {
       if (!domRadioBtn) return;
       if (stationInfo.label !== lastRadioLabel) {
@@ -635,6 +689,14 @@ export function createHUD(track, callbacks) {
       }
       domRadioBtn.classList.toggle('cerak-mode', stationInfo.enabled && stationInfo.isCerak);
       domRadioBtn.classList.toggle('muted', !stationInfo.enabled);
+      if (domRadioToggleBtn) {
+        const expected = stationInfo.enabled ? '🔊 ON' : '🔇 OFF';
+        if (domRadioToggleBtn.textContent !== expected) {
+          domRadioToggleBtn.textContent = expected;
+          domRadioToggleBtn.classList.toggle('is-off', !stationInfo.enabled);
+          domRadioToggleBtn.setAttribute('aria-pressed', String(!!stationInfo.enabled));
+        }
+      }
       if ((hudTick & 1) === 0) {
         for (let i = 0; i < domEqBars.length; i++) {
           const h = stationInfo.enabled ? Math.round(3 + (beatState.eqBars[i] || 0.2) * 12) : 2;
