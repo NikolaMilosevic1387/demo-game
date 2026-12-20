@@ -1141,6 +1141,19 @@ body[data-phase="finish"] #finishScreen { display: flex; }
   color: #fef3c7;
 }
 
+.comic-bubble.taxi {
+  background: var(--yellow);
+  color: var(--ink);
+  border-color: var(--ink);
+  box-shadow: 4px 5px 0 var(--red), 6px 7px 0 rgba(12, 11, 10, 0.72);
+  animation: taxiYellShake 0.24s ease-in-out infinite alternate;
+}
+
+@keyframes taxiYellShake {
+  0%   { transform: translate(-50%, -100%) rotate(-1.6deg) scale(1.0); }
+  100% { transform: translate(-50%, -104%) rotate(1.6deg) scale(1.04); }
+}
+
 /* RallyRun-style Comic Music Notes popping out of the Yugo windows on every beat! */
 .beat-note {
   position: absolute;

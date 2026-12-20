@@ -12,8 +12,8 @@ const MOOD_PRESETS = {
       [1.0, '#f0b882'],
     ],
     fogColor: '#e9b78d',
-    fogNear: 460,
-    fogFar: 2650,
+    fogNear: 210,
+    fogFar: 980,
     sunColor: '#ffe0a8',
     sunIntensity: 2.35,
     sunDir: new THREE.Vector3(-0.62, 0.36, 0.55).normalize(),
@@ -32,8 +32,8 @@ const MOOD_PRESETS = {
       [1.0, '#e5f2f7'],
     ],
     fogColor: '#c9e4f5',
-    fogNear: 560,
-    fogFar: 2900,
+    fogNear: 260,
+    fogFar: 1120,
     sunColor: '#fff9eb',
     sunIntensity: 2.5,
     sunDir: new THREE.Vector3(-0.35, 0.82, 0.44).normalize(),
@@ -53,8 +53,8 @@ const MOOD_PRESETS = {
       [1.0, '#442b3c'],
     ],
     fogColor: '#56394e',
-    fogNear: 380,
-    fogFar: 2250,
+    fogNear: 170,
+    fogFar: 820,
     sunColor: '#ff9659',
     sunIntensity: 1.45,
     sunDir: new THREE.Vector3(-0.78, 0.16, 0.38).normalize(),
@@ -89,7 +89,7 @@ function createSkyTexture(stops) {
  * hemisphere bounce, and car-tracking directional sunlight shadows.
  */
 export function createSkyAndLighting(scene, waterMesh) {
-  const skyGeom = new THREE.SphereGeometry(3100, 24, 16);
+  const skyGeom = new THREE.SphereGeometry(1450, 24, 16);
   const skyMat = new THREE.MeshBasicMaterial({
     map: createSkyTexture(MOOD_PRESETS.golden.skyStops),
     side: THREE.BackSide,
@@ -102,7 +102,7 @@ export function createSkyAndLighting(scene, waterMesh) {
 
   // Stylized warm sun disc in sky
   const sunDisc = new THREE.Mesh(
-    new THREE.CircleGeometry(135, 20),
+    new THREE.CircleGeometry(68, 20),
     new THREE.MeshBasicMaterial({ color: '#fff2c2', fog: false, depthWrite: false })
   );
   sunDisc.renderOrder = -95;
@@ -117,21 +117,21 @@ export function createSkyAndLighting(scene, waterMesh) {
   const rng = mulberry32(452026);
   for (let i = 0; i < 26; i++) {
     const angle = (i / 26) * Math.PI * 2 + (rng() - 0.5) * 0.2;
-    const radius = 1550 + rng() * 750;
-    const height = 280 + rng() * 240;
+    const radius = 640 + rng() * 340;
+    const height = 165 + rng() * 145;
     const cluster = new THREE.Group();
     const puffs = 3 + Math.floor(rng() * 3);
     for (let p = 0; p < puffs; p++) {
-      const rx = 44 + rng() * 48;
-      const ry = 18 + rng() * 20;
-      const rz = 28 + rng() * 34;
+      const rx = 24 + rng() * 26;
+      const ry = 10 + rng() * 11;
+      const rz = 16 + rng() * 18;
       const puff = new THREE.Mesh(new THREE.DodecahedronGeometry(1, 0), cloudMat);
       puff.scale.set(rx, ry, rz);
-      puff.position.set((p - puffs * 0.5) * 44, (rng() - 0.5) * 14, (rng() - 0.5) * 24);
+      puff.position.set((p - puffs * 0.5) * 26, (rng() - 0.5) * 8, (rng() - 0.5) * 14);
       cluster.add(puff);
     }
-    cluster.position.set(Math.cos(angle) * radius - 600, height, Math.sin(angle) * radius + 420);
-    cluster.lookAt(-600, height * 0.7, 420);
+    cluster.position.set(Math.cos(angle) * radius - 70, height, Math.sin(angle) * radius + 180);
+    cluster.lookAt(-70, height * 0.7, 180);
     cloudGroup.add(cluster);
   }
   scene.add(cloudGroup);
@@ -195,9 +195,9 @@ export function createSkyAndLighting(scene, waterMesh) {
       // Keep sky dome & sun disc centered on player
       skyDome.position.set(carX, 0, carZ);
       sunDisc.position.set(
-        carX + currentSunDir.x * 2480,
-        Math.max(80, currentSunDir.y * 2480),
-        carZ + currentSunDir.z * 2480
+        carX + currentSunDir.x * 1180,
+        Math.max(40, currentSunDir.y * 1180),
+        carZ + currentSunDir.z * 1180
       );
       sunDisc.lookAt(carX, carY, carZ);
 

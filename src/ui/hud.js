@@ -76,7 +76,6 @@ export function createHUD(track, callbacks) {
   bindSegGroup('moodSelector', 'mood', (v) => callbacks.onMoodChange?.(v));
   bindSegGroup('roofSelector', 'roof', (v) => callbacks.onRoofChange?.(v));
   bindSegGroup('ghostSelector', 'ghost', (v) => callbacks.onGhostToggle?.(v === 'on'));
-  bindSegGroup('modeSelector', 'mode', (v) => callbacks.onModeChange?.(v));
 
   const blurThen = (fn) => (ev) => { ev.currentTarget?.blur?.(); fn?.(); };
   el('playBtn').addEventListener('click', blurThen(() => callbacks.onPlay?.()));
@@ -93,80 +92,24 @@ export function createHUD(track, callbacks) {
     soundBtn.textContent = next ? 'SFX: ON' : 'SFX: OFF';
   });
 
-  // ---- 3. Compute Real Belgrade OSM Map Bounds for Mini Maps ----
-  let minX = -2250, maxX = 980, minZ = -1250, maxZ = 2150;
-  if (!track.cityData?.roads) {
-    minX = Infinity; maxX = -Infinity; minZ = Infinity; maxZ = -Infinity;
-    for (const s of track.samples) {
-      if (s.x < minX) minX = s.x;
-      if (s.x > maxX) maxX = s.x;
-      if (s.z < minZ) minZ = s.z;
-      if (s.z > maxZ) maxZ = s.z;
-    }
+  // ---- 3. Compute Circuit 2D Projection Bounds for Mini Maps ----
+  let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+  for (const s of track.samples) {
+    if (s.x < minX) minX = s.x;
+    if (s.x > maxX) maxX = s.x;
+    if (s.z < minZ) minZ = s.z;
+    if (s.z > maxZ) maxZ = s.z;
   }
   const mapW = maxX - minX;
   const mapH = maxZ - minZ;
 
-  const projectToCanvas = (x, z, w, h, pad = 12) => {
+  const projectToCanvas = (x, z, w, h, pad = 16) => {
     const scale = Math.min((w - pad * 2) / mapW, (h - pad * 2) / mapH);
     const ox = (w - mapW * scale) * 0.5;
     const oy = (h - mapH * scale) * 0.5;
+    // Flip X or Z? Standard map: North (-Z) UP, East (+X) RIGHT!
     return [ox + (x - minX) * scale, oy + (z - minZ) * scale];
   };
-
-  function drawBelgradeBaseMap(ctx, w, h, pad, isDark = false) {
-    const cd = track.cityData;
-    if (!cd) return;
-
-    const fillFlatPoly = (flat, style) => {
-      if (flat.length < 6) return;
-      ctx.beginPath();
-      for (let i = 0; i < flat.length; i += 2) {
-        const [px, py] = projectToCanvas(flat[i], flat[i + 1], w, h, pad);
-        if (i === 0) ctx.moveTo(px, py);
-        else ctx.lineTo(px, py);
-      }
-      ctx.closePath();
-      ctx.fillStyle = style;
-      ctx.fill();
-    };
-
-    // Real Belgrade Parks (Kalemegdan, Ušće, Tašmajdan, Manjež, Pionirski!)
-    for (const pk of cd.parks || []) {
-      fillFlatPoly(pk.p, isDark ? 'rgba(94, 152, 76, 0.30)' : 'rgba(130, 178, 108, 0.42)');
-    }
-
-    // Exact Sava & Danube Confluence Rivers + Veliko Ratno Ostrvo!
-    for (const poly of cd.water?.outers || []) {
-      fillFlatPoly(poly, isDark ? 'rgba(42, 138, 184, 0.58)' : 'rgba(46, 132, 176, 0.45)');
-    }
-    for (const poly of cd.water?.inners || []) {
-      fillFlatPoly(poly, isDark ? 'rgba(84, 132, 72, 0.7)' : 'rgba(146, 184, 124, 0.7)');
-    }
-
-    // Real OpenStreetMap Belgrade Street Grid!
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    for (const rd of cd.roads || []) {
-      if (isDark && rd.c > 3) continue; // keep corner mini-map ultra-crisp!
-      const pts = rd.p;
-      if (pts.length < 4) continue;
-      ctx.beginPath();
-      for (let i = 0; i < pts.length; i += 2) {
-        const [px, py] = projectToCanvas(pts[i], pts[i + 1], w, h, pad);
-        if (i === 0) ctx.moveTo(px, py);
-        else ctx.lineTo(px, py);
-      }
-      if (isDark) {
-        ctx.strokeStyle = rd.c <= 2 ? 'rgba(236, 234, 228, 0.24)' : 'rgba(236, 234, 228, 0.11)';
-        ctx.lineWidth = rd.c <= 2 ? 1.1 : 0.6;
-      } else {
-        ctx.strokeStyle = rd.c <= 2 ? 'rgba(38, 36, 34, 0.36)' : 'rgba(65, 62, 58, 0.16)';
-        ctx.lineWidth = rd.c <= 2 ? 1.35 : 0.65;
-      }
-      ctx.stroke();
-    }
-  }
 
   function drawTitleCircuitMap() {
     const canvas = el('titleCircuitCanvas');
@@ -175,70 +118,91 @@ export function createHUD(track, callbacks) {
     const h = canvas.height;
     ctx.clearRect(0, 0, w, h);
 
-    // Draw real Google Maps / OSM Sava+Danube rivers, parks & full Belgrade street grid!
-    drawBelgradeBaseMap(ctx, w, h, 14, false);
+    // Subtle Sava river blue swath on west side
+    ctx.fillStyle = 'rgba(42, 126, 166, 0.25)';
+    const [rx1] = projectToCanvas(-475, 0, w, h, 20);
+    const [rx2] = projectToCanvas(-265, 0, w, h, 20);
+    ctx.fillRect(rx1, 0, rx2 - rx1, h);
 
     // Draw sectors in distinct Belgrade colors
     const secColors = { 1: '#e6332a', 2: '#f59e0b', 3: '#2a7ea6' };
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
 
+    // Thick dark ink outline underneath
     ctx.beginPath();
     track.samples.forEach((p, idx) => {
-      const [px, py] = projectToCanvas(p.x, p.z, w, h, 14);
+      const [px, py] = projectToCanvas(p.x, p.z, w, h, 20);
       if (idx === 0) ctx.moveTo(px, py);
       else ctx.lineTo(px, py);
     });
     ctx.closePath();
     ctx.strokeStyle = '#141312';
-    ctx.lineWidth = 6.2;
+    ctx.lineWidth = 8.5;
     ctx.stroke();
 
+    // Colored sector strokes
     for (let sec = 1; sec <= 3; sec++) {
       ctx.beginPath();
       let started = false;
-      for (let i = 0; i < track.samples.length; i += 3) {
+      for (let i = 0; i < track.samples.length; i += 2) {
         const p = track.samples[i];
         const pSec = p.s < track.sector1End ? 1 : p.s < track.sector2End ? 2 : 3;
         if (pSec !== sec) {
           started = false;
           continue;
         }
-        const [px, py] = projectToCanvas(p.x, p.z, w, h, 14);
+        const [px, py] = projectToCanvas(p.x, p.z, w, h, 20);
         if (!started) { ctx.moveTo(px, py); started = true; }
         else ctx.lineTo(px, py);
       }
       ctx.strokeStyle = secColors[sec];
-      ctx.lineWidth = 3.2;
+      ctx.lineWidth = 4.5;
       ctx.stroke();
     }
 
-    // Start/Finish marker dot at Trg Republike
+    // Highlight Košutnjak Off-Road forest dirt segment in rally forest green!
+    ctx.beginPath();
+    let dirtStarted = false;
+    for (let i = 0; i < track.samples.length; i += 2) {
+      const p = track.samples[i];
+      if (p.surface !== 'dirt') {
+        dirtStarted = false;
+        continue;
+      }
+      const [px, py] = projectToCanvas(p.x, p.z, w, h, 20);
+      if (!dirtStarted) { ctx.moveTo(px, py); dirtStarted = true; }
+      else ctx.lineTo(px, py);
+    }
+    ctx.strokeStyle = '#65a30d';
+    ctx.lineWidth = 5.0;
+    ctx.stroke();
+
+    // Start/Finish marker dot
     const sf = track.sampleAt(0);
-    const [sfx, sfy] = projectToCanvas(sf.x, sf.z, w, h, 14);
+    const [sfx, sfy] = projectToCanvas(sf.x, sf.z, w, h, 20);
     ctx.fillStyle = '#ffffff';
     ctx.strokeStyle = '#121212';
-    ctx.lineWidth = 2.2;
+    ctx.lineWidth = 2.5;
     ctx.beginPath();
-    ctx.arc(sfx, sfy, 4.8, 0, Math.PI * 2);
+    ctx.arc(sfx, sfy, 5.5, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
 
-    // Real GPS Belgrade district labels
-    const lm = track.landmarks;
+    // Key landmark pins (cleanly offset from track lines)
     const labels = [
-      { txt: 'KALEMEGDAN', x: lm.pobednik.x, z: lm.pobednik.z, dx: -12, dy: -8 },
-      { txt: 'TRG REP.', x: 0, z: 0, dx: 8, dy: 2 },
-      { txt: 'SLAVIJA', x: lm.slavijaFountain.x, z: lm.slavijaFountain.z, dx: -44, dy: 12 },
-      { txt: 'HRAM', x: lm.stSava.x, z: lm.stSava.z, dx: -16, dy: 12 },
-      { txt: 'STAZA UŠĆE', x: lm.usceTower.x, z: lm.usceTower.z - 280, dx: -24, dy: -8 },
-      { txt: 'BRANKOV M.', x: -1020, z: 165, dx: -26, dy: 16 },
+      { txt: 'TRG REPUBLIKE', x: 0, z: -20, dx: 10, dy: -2 },
+      { txt: 'SLAVIJA', x: 300, z: 718, dx: -52, dy: 14 },
+      { txt: 'CERAK', x: -115, z: 725, dx: -14, dy: -12 },
+      { txt: 'KOŠUTNJAK', x: -338, z: 740, dx: -60, dy: -2 },
+      { txt: 'BRANKOV MOST', x: -450, z: 112, dx: 22, dy: 28 },
+      { txt: 'KALEMEGDAN', x: -55, z: -365, dx: -32, dy: -10 },
     ];
-    ctx.font = '800 8.5px Consolas, monospace';
+    ctx.font = '800 9px Consolas, monospace';
     ctx.fillStyle = '#141312';
     for (const lb of labels) {
-      const [lx, ly] = projectToCanvas(lb.x, lb.z, w, h, 14);
-      ctx.fillText(lb.txt, clamp(lx + lb.dx, 4, w - 62), clamp(ly + lb.dy, 11, h - 5));
+      const [lx, ly] = projectToCanvas(lb.x, lb.z, w, h, 24);
+      ctx.fillText(lb.txt, clamp(lx + lb.dx, 6, w - 76), clamp(ly + lb.dy, 12, h - 6));
     }
   }
   drawTitleCircuitMap();
@@ -316,7 +280,7 @@ export function createHUD(track, callbacks) {
     radarCtx.restore();
   }
 
-  // ---- 5. Compact Corner Mini-Map (Pre-render real Belgrade rivers, streets & GP loop once!) ----
+  // ---- 5. Compact Corner Mini-Map (Pre-render static Belgrade track once!) ----
   const miniCanvas = el('hudMiniMap');
   const miniCtx = miniCanvas.getContext('2d');
   const miniBg = document.createElement('canvas');
@@ -324,17 +288,16 @@ export function createHUD(track, callbacks) {
   miniBg.height = miniCanvas.height;
   {
     const bctx = miniBg.getContext('2d');
-    drawBelgradeBaseMap(bctx, miniBg.width, miniBg.height, 6, true);
     bctx.beginPath();
-    for (let i = 0; i < track.samples.length; i += 6) {
+    for (let i = 0; i < track.samples.length; i += 4) {
       const p = track.samples[i];
-      const [px, py] = projectToCanvas(p.x, p.z, miniBg.width, miniBg.height, 6);
+      const [px, py] = projectToCanvas(p.x, p.z, miniBg.width, miniBg.height, 10);
       if (i === 0) bctx.moveTo(px, py);
       else bctx.lineTo(px, py);
     }
     bctx.closePath();
-    bctx.strokeStyle = 'rgba(245, 197, 24, 0.72)';
-    bctx.lineWidth = 2.0;
+    bctx.strokeStyle = 'rgba(236, 234, 228, 0.38)';
+    bctx.lineWidth = 3.2;
     bctx.stroke();
   }
 
@@ -345,19 +308,19 @@ export function createHUD(track, callbacks) {
     miniCtx.drawImage(miniBg, 0, 0);
 
     if (ghostPose) {
-      const [gx, gy] = projectToCanvas(ghostPose.x, ghostPose.z, w, h, 6);
+      const [gx, gy] = projectToCanvas(ghostPose.x, ghostPose.z, w, h, 10);
       miniCtx.fillStyle = '#38bdf8';
       miniCtx.beginPath();
-      miniCtx.arc(gx, gy, 3.0, 0, Math.PI * 2);
+      miniCtx.arc(gx, gy, 3.2, 0, Math.PI * 2);
       miniCtx.fill();
     }
 
-    const [cx, cy] = projectToCanvas(state.x, state.z, w, h, 6);
+    const [cx, cy] = projectToCanvas(state.x, state.z, w, h, 10);
     miniCtx.fillStyle = '#ff3b30';
     miniCtx.strokeStyle = '#ffffff';
-    miniCtx.lineWidth = 1.5;
+    miniCtx.lineWidth = 1.6;
     miniCtx.beginPath();
-    miniCtx.arc(cx, cy, 4.0, 0, Math.PI * 2);
+    miniCtx.arc(cx, cy, 4.2, 0, Math.PI * 2);
     miniCtx.fill();
     miniCtx.stroke();
   }
@@ -381,7 +344,7 @@ export function createHUD(track, callbacks) {
   const domSpeechLayer = el('speechLayer');
   const domNotesLayer = el('musicNotesLayer');
   const bubblePool = [];
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; i < 6; i++) {
     const d = document.createElement('div');
     d.className = 'comic-bubble hidden';
     domSpeechLayer.appendChild(d);
@@ -503,17 +466,27 @@ export function createHUD(track, callbacks) {
           div.classList.add('hidden');
           continue;
         }
-        const yOff = b.kind === 'bus' ? 3.5 : 2.4;
+        const yOff = b.kind === 'bus' ? 3.5 : b.kind === 'taxi' ? 2.55 : 2.3;
         const pt = projectToScreen(b.vehicle.x, b.vehicle.y + yOff, b.vehicle.z);
-        if (!pt) {
+        if (!pt || pt.x < -120 || pt.x > window.innerWidth + 120 || pt.y < -80 || pt.y > window.innerHeight + 80) {
           div.classList.add('hidden');
           continue;
         }
-        div.textContent = b.text;
-        const kindCls = b.kind === 'wolt' ? ' wolt' : b.kind === 'glovo' ? ' glovo' : b.kind === 'bus' ? ' bus' : '';
+        const prefix = b.kind === 'taxi' ? (b.vehicle.hornFlashTimer > 0.1 ? '📢 ' : '🗯️ ') : '';
+        div.textContent = prefix + b.text;
+        const kindCls =
+          b.kind === 'wolt'
+            ? ' wolt'
+            : b.kind === 'glovo'
+            ? ' glovo'
+            : b.kind === 'bus'
+            ? ' bus'
+            : b.kind === 'taxi'
+            ? ' taxi'
+            : '';
         div.className = 'comic-bubble' + kindCls;
-        div.style.left = `${clamp(pt.x, 110, window.innerWidth - 110).toFixed(0)}px`;
-        div.style.top = `${clamp(pt.y, 85, window.innerHeight - 60).toFixed(0)}px`;
+        div.style.left = `${clamp(pt.x, 120, window.innerWidth - 120).toFixed(0)}px`;
+        div.style.top = `${clamp(pt.y, 82, window.innerHeight - 56).toFixed(0)}px`;
       }
     },
     showFinish(stats, bestResult) {
@@ -611,13 +584,8 @@ export function createHUD(track, callbacks) {
 
       // Throttle 2D radar canvases to ~30 Hz (imperceptible on radars, halves 2D CPU work!)
       if ((hudTick & 1) === 0) {
-        const isFree = document.body.dataset.mode === 'freeroam';
-        if (isFree) {
-          domProgPct.textContent = (state.zone || 'BEOGRAD').slice(0, 14);
-        } else {
-          const pct = clamp(Math.round((state.totalProgress / track.totalLength) * 100), 0, 100);
-          domProgPct.textContent = `${pct}%`;
-        }
+        const pct = clamp(Math.round((state.totalProgress / track.totalLength) * 100), 0, 100);
+        domProgPct.textContent = `${pct}%`;
         drawTrackAheadRadar(state);
         drawHudMiniMap(state, ghostPose);
       }

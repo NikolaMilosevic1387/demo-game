@@ -97,6 +97,7 @@ export function createYugoRadio() {
   let sfxEnabled = true;
   let zoneMode = 'lola';     // 'lola' | 'cerak'
   let manualStation = null;  // null (auto) | 'lola' | 'cerak'
+  let duckRestoreTimer = null;
 
   // True random shuffle bags for BOTH Crni Cerak tracks AND Serbian Narodnjaci stations!
   const cerakBag = createShuffleBag(CERAK_PLAYLIST.length);
@@ -560,5 +561,22 @@ export function createYugoRadio() {
     playBusHorn,
     playScooterBell,
     playPotholeThud,
+    /**
+     * Briefly dips radio volume when an angry Belgrade taxi driver yells right beside the Yugo
+     * so every Serbian insult and Doppler pitch bend cuts through clearly!
+     */
+    duckForShout(durationSec = 1.6, strength = 1.0) {
+      if (!unlocked || !enabled || !ctx || !masterRadioGain) return;
+      const now = ctx.currentTime;
+      const duckGain = clamp(0.62 * (1 - 0.36 * clamp(strength, 0.25, 1.0)), 0.34, 0.62);
+      masterRadioGain.gain.cancelScheduledValues(now);
+      masterRadioGain.gain.setTargetAtTime(duckGain, now, 0.05);
+      clearTimeout(duckRestoreTimer);
+      duckRestoreTimer = setTimeout(() => {
+        if (ctx && masterRadioGain && enabled) {
+          masterRadioGain.gain.setTargetAtTime(0.62, ctx.currentTime, 0.22);
+        }
+      }, Math.max(400, Math.round(durationSec * 900)));
+    },
   };
 }
