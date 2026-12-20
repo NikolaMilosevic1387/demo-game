@@ -1,15 +1,37 @@
 import { lerp, wrapAngle } from '../utils/geo.js';
 
-const STORAGE_KEY = 'yugorun_beograd_pb_v1';
+const STORAGE_KEY = 'yugorun_beograd_pb_v2';
+const LEGACY_STORAGE_KEY = 'yugorun_beograd_pb_v1';
+const ENABLED_STORAGE_KEY = 'yugorun_ghost_enabled_v1';
 
 /**
  * Local Personal-Best & Ghost Yugo Recorder/Replayer (15 Hz keyframes)
  */
 export function createGhostManager() {
+  clearLegacyKey();
   let saved = loadSaved();
   let recording = [];
   let accum = 0;
-  let enabled = true;
+  let enabled = loadEnabled();
+
+  function clearLegacyKey() {
+    try {
+      localStorage.removeItem(LEGACY_STORAGE_KEY);
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
+  function loadEnabled() {
+    try {
+      const raw = localStorage.getItem(ENABLED_STORAGE_KEY);
+      if (raw === '0' || raw === 'false') return false;
+      if (raw === '1' || raw === 'true') return true;
+    } catch {
+      // Ignore storage errors
+    }
+    return true;
+  }
 
   function loadSaved() {
     try {
@@ -37,6 +59,22 @@ export function createGhostManager() {
     isEnabled: () => enabled,
     setEnabled(val) {
       enabled = !!val;
+      try {
+        localStorage.setItem(ENABLED_STORAGE_KEY, enabled ? '1' : '0');
+      } catch {
+        // Ignore storage errors
+      }
+    },
+    resetBest() {
+      saved = null;
+      recording = [];
+      accum = 0;
+      try {
+        localStorage.removeItem(STORAGE_KEY);
+        localStorage.removeItem(LEGACY_STORAGE_KEY);
+      } catch {
+        // Ignore storage errors
+      }
     },
     startRecording() {
       recording = [];

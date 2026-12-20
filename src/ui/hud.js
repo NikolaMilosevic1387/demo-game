@@ -76,12 +76,49 @@ export function createHUD(track, callbacks) {
   bindSegGroup('moodSelector', 'mood', (v) => callbacks.onMoodChange?.(v));
   bindSegGroup('roofSelector', 'roof', (v) => callbacks.onRoofChange?.(v));
   bindSegGroup('ghostSelector', 'ghost', (v) => callbacks.onGhostToggle?.(v === 'on'));
+  bindSegGroup('mpTrafficSelector', 'traffic', (v) => callbacks.onTrafficToggle?.(v === 'on'));
+  bindSegGroup('mpCollisionSelector', 'collisions', (v) => callbacks.onCollisionsToggle?.(v === 'on'));
+  bindSegGroup('mpMoodSelector', 'mpmood', (v) => callbacks.onMoodChange?.(v));
+
+  const setSegActive = (groupId, attr, val) => {
+    const container = el(groupId);
+    container?.querySelectorAll('.seg-btn').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset[attr] === val);
+    });
+  };
+
+  const ghostResetBtn = el('ghostResetBtn');
+  const hudGhostBtn = el('hudGhostBtn');
+
+  const syncGhostUI = (isOn) => {
+    setSegActive('ghostSelector', 'ghost', isOn ? 'on' : 'off');
+    if (hudGhostBtn) {
+      hudGhostBtn.textContent = isOn ? '👻 ON' : '👻 OFF';
+      hudGhostBtn.classList.toggle('is-off', !isOn);
+      hudGhostBtn.setAttribute('aria-pressed', String(!!isOn));
+    }
+  };
+
+  const syncLobbySettingsUI = (settings = {}) => {
+    if (settings.mood) {
+      setSegActive('moodSelector', 'mood', settings.mood);
+      setSegActive('mpMoodSelector', 'mpmood', settings.mood);
+    }
+    if (typeof settings.traffic === 'boolean') {
+      setSegActive('mpTrafficSelector', 'traffic', settings.traffic ? 'on' : 'off');
+    }
+    if (typeof settings.collisions === 'boolean') {
+      setSegActive('mpCollisionSelector', 'collisions', settings.collisions ? 'on' : 'off');
+    }
+  };
 
   const blurThen = (fn) => (ev) => { ev.currentTarget?.blur?.(); fn?.(); };
   el('playBtn').addEventListener('click', blurThen(() => callbacks.onPlay?.()));
   el('hudMenuBtn').addEventListener('click', blurThen(() => callbacks.onMenu?.()));
   el('hudRestartBtn').addEventListener('click', blurThen(() => callbacks.onRestart?.()));
   el('hudCamBtn').addEventListener('click', blurThen(() => callbacks.onCamera?.()));
+  hudGhostBtn?.addEventListener('click', blurThen(() => callbacks.onGhostCycle?.()));
+  ghostResetBtn?.addEventListener('click', blurThen(() => callbacks.onGhostReset?.()));
   el('hudRadioBtn')?.addEventListener('click', blurThen(() => callbacks.onRadio?.()));
   el('hudRadioToggleBtn')?.addEventListener('click', blurThen(() => callbacks.onRadioToggle?.()));
   el('radioToggleTitle')?.addEventListener('click', blurThen(() => callbacks.onRadioToggle?.()));
@@ -506,6 +543,8 @@ export function createHUD(track, callbacks) {
 
   return {
     toggleFullscreen,
+    syncGhostUI,
+    syncLobbySettingsUI,
     setBackendBadge(label, isWebGPU) {
       const badge = el('backendBadge');
       badge.textContent = isWebGPU ? 'WEBGPU ACTIVE' : 'WEBGL2 FALLBACK';

@@ -11,6 +11,12 @@ const ROOM_RE = /^[A-Z0-9_-]{2,16}$/;
 const VALID_PAINTS = new Set(['crvena', 'zuta', 'plava', 'bela', 'zelena']);
 const VALID_ROOFS = new Set(['rally', 'taxi', 'clean']);
 const VALID_SPECS = new Set(['rally', 'stock']);
+const VALID_MOODS = new Set(['golden', 'midday', 'dusk']);
+const DEFAULT_ROOM_SETTINGS = {
+  mood: 'golden',
+  traffic: true,
+  collisions: true,
+};
 const LOLA_STATION_COUNT = 4;
 const CERAK_TRACK_COUNT = 20;
 
@@ -47,6 +53,7 @@ export class RaceRoom {
     this.roomMetaLoaded = false;
     this.nextSlot = 0;
     this.radioState = null;
+    this.roomSettings = { ...DEFAULT_ROOM_SETTINGS };
     // In-memory cache of socket metadata to avoid deserialize/serializeAttachment on every 20Hz tick
     this.peerMeta = new Map();
   }
@@ -60,6 +67,13 @@ export class RaceRoom {
           this.raceEpoch = Number(saved.raceEpoch) || Date.now();
           this.raceState = saved.raceState || 'lobby';
           this.raceGoAt = Number(saved.raceGoAt) || 0;
+          if (saved.settings && typeof saved.settings === 'object') {
+            this.roomSettings = {
+              mood: VALID_MOODS.has(saved.settings.mood) ? saved.settings.mood : DEFAULT_ROOM_SETTINGS.mood,
+              traffic: typeof saved.settings.traffic === 'boolean' ? saved.settings.traffic : DEFAULT_ROOM_SETTINGS.traffic,
+              collisions: typeof saved.settings.collisions === 'boolean' ? saved.settings.collisions : DEFAULT_ROOM_SETTINGS.collisions,
+            };
+          }
         }
       } catch {
         // ignore storage read error
@@ -86,6 +100,7 @@ export class RaceRoom {
         raceEpoch: this.raceEpoch,
         raceState: this.raceState,
         raceGoAt: this.raceGoAt,
+        settings: this.roomSettings,
       });
     } catch {
       // ignore storage write error
@@ -306,6 +321,7 @@ export class RaceRoom {
         raceGoAt: this.raceGoAt,
         raceEpoch: this.raceEpoch,
         serverNow: Date.now(),
+        settings: this.roomSettings,
         radio,
         players,
       }));
@@ -469,6 +485,22 @@ export class RaceRoom {
 
     if (msg.type === 'force_start') {
       await this.startSynchronizedRace();
+      return;
+    }
+
+    if (msg.type === 'settings' && msg.settings && typeof msg.settings === 'object') {
+      await this.ensureRoomMeta(true);
+      const next = { ...this.roomSettings };
+      if (VALID_MOODS.has(msg.settings.mood)) next.mood = msg.settings.mood;
+      if (typeof msg.settings.traffic === 'boolean') next.traffic = msg.settings.traffic;
+      if (typeof msg.settings.collisions === 'boolean') next.collisions = msg.settings.collisions;
+      this.roomSettings = next;
+      await this.saveRoomMeta();
+      this.broadcast(null, safeJson({
+        type: 'settings',
+        settings: this.roomSettings,
+        changedBy: meta.name || 'VOZAC',
+      }));
       return;
     }
 

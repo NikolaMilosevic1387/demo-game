@@ -84,6 +84,14 @@ async function boot() {
   const camRig = createCameraRig(camera);
   mp = createMultiplayerManager(scene, {
     onStatusChange: (info) => hud.updateMultiplayerStatus(info),
+    onSettingsChange: (settings, changedBy, { isWelcome } = {}) => {
+      applyLobbySettings(settings, { fromRemote: true });
+      if (!isWelcome && changedBy) {
+        const trafficTxt = settings.traffic ? 'SAOBRAĆAJ ON' : 'SAOBRAĆAJ OFF';
+        const colTxt = settings.collisions ? 'SUDARI ON' : 'SUDARI OFF';
+        hud.showLandmarkToast(`SOBA · ${changedBy}`, `${trafficTxt} · ${colTxt}`, 2000);
+      }
+    },
     onRadioSync: (radioState, serverNow, { isWelcome } = {}) => {
       const changed = radio.applyRemoteState(radioState, serverNow, { silent: !!isWelcome });
       if (changed && !isWelcome && phase !== 'title') {
@@ -243,6 +251,39 @@ async function boot() {
     hud.showLandmarkToast('YUGO RADIO', info.label, 1400);
   };
 
+  const applyMood = (mood) => {
+    sky.setMood(mood);
+    gfx.setMood(mood);
+    yugo.setMood(mood);
+    mp.setMood(mood);
+    landmarks.setMood(mood);
+    props.setMood(mood);
+  };
+
+  const applyLobbySettings = (settings = {}, { fromRemote = false } = {}) => {
+    if (settings.mood) {
+      applyMood(settings.mood);
+    }
+    if (typeof settings.traffic === 'boolean') {
+      traffic.setEnabled(settings.traffic);
+    }
+    hud.syncLobbySettingsUI(settings);
+    if (!fromRemote && mp?.isOnline()) {
+      mp.sendSettings(settings);
+    }
+  };
+
+  const setGhostEnabled = (on, showToast = false) => {
+    ghostMgr.setEnabled(on);
+    hud.syncGhostUI(on);
+    if (!on) {
+      ghostYugo.root.visible = false;
+    }
+    if (showToast) {
+      hud.showLandmarkToast('GHOST', on ? 'GHOST UPALJEN' : 'GHOST UGAŠEN', 1400);
+    }
+  };
+
   const handleRadioToggle = () => {
     const isOn = radio.toggleRadio();
     hud.updateRadioToggleUI(isOn);
@@ -274,18 +315,28 @@ async function boot() {
       mp.updateProfile({ spec: specKey });
     },
     onMoodChange: (mood) => {
-      sky.setMood(mood);
-      gfx.setMood(mood);
-      yugo.setMood(mood);
-      mp.setMood(mood);
-      landmarks.setMood(mood);
-      props.setMood(mood);
+      applyLobbySettings({ mood });
+    },
+    onTrafficToggle: (on) => {
+      applyLobbySettings({ traffic: on });
+      hud.showLandmarkToast('SAOBRAĆAJ', on ? 'GUŽVA UKLJUČENA' : 'PRAZNE ULICE', 1500);
+    },
+    onCollisionsToggle: (on) => {
+      applyLobbySettings({ collisions: on });
+      hud.showLandmarkToast('SUDARI', on ? 'SUDARI UKLJUČENI' : 'BEZ SUDARA', 1500);
     },
     onRoofChange: (mode) => {
       yugo.setRoofMode(mode);
       mp.updateProfile({ roof: mode });
     },
-    onGhostToggle: (on) => ghostMgr.setEnabled(on),
+    onGhostToggle: (on) => setGhostEnabled(on, false),
+    onGhostCycle: () => setGhostEnabled(!ghostMgr.isEnabled(), true),
+    onGhostReset: () => {
+      ghostMgr.resetBest();
+      ghostYugo.root.visible = false;
+      hud.updateTitlePB(null);
+      hud.showLandmarkToast('GHOST RESETOVAN', 'SAČUVANI REKORD OBRISAN', 1800);
+    },
     onMpJoin: (nameVal, roomVal) => {
       mp.updateProfile({ name: nameVal });
       mp.connect(roomVal);
@@ -321,6 +372,8 @@ async function boot() {
 
   hud.setBackendBadge(gfx.backendLabel, gfx.isWebGPU);
   hud.updateTitlePB(ghostMgr.getBest());
+  hud.syncGhostUI(ghostMgr.isEnabled());
+  hud.syncLobbySettingsUI({ mood: 'golden', traffic: true, collisions: true });
   hud.setPhase('title');
   {
     const prefs = mp.getPrefs();

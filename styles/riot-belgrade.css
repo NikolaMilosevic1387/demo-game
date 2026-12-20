@@ -1489,6 +1489,55 @@ body.is-mobile .controls-strip {
   color: #ffffff;
 }
 
+.ghost-control-row {
+  display: flex;
+  align-items: stretch;
+  gap: 5px;
+}
+
+.ghost-control-row .seg-group {
+  flex: 1;
+}
+
+.ghost-reset-btn {
+  padding: 0 9px;
+  font-size: 13px;
+  line-height: 1;
+}
+
+#hudGhostBtn.is-off {
+  opacity: 0.6;
+}
+
+.mp-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 7px;
+  border-top: 1px dashed #3f3b36;
+}
+
+.mp-setting-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 7px;
+}
+
+.mp-setting-item {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.mp-setting-lbl {
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #b7b3ab;
+  text-transform: uppercase;
+}
+
 .mp-lobby-hint {
   font-family: var(--font-mono);
   font-size: 9.5px;

@@ -113,9 +113,12 @@
 
             <div class="garage-section">
               <span class="garage-label">BEST GHOST</span>
-              <div class="seg-group" id="ghostSelector">
-                <button type="button" class="seg-btn active" data-ghost="on">GHOST ON</button>
-                <button type="button" class="seg-btn" data-ghost="off">OFF</button>
+              <div class="ghost-control-row">
+                <div class="seg-group" id="ghostSelector">
+                  <button type="button" class="seg-btn active" data-ghost="on">ON</button>
+                  <button type="button" class="seg-btn" data-ghost="off">OFF</button>
+                </div>
+                <button id="ghostResetBtn" class="btn-torn btn-dark btn-sm ghost-reset-btn" type="button" title="Resetuj sačuvani ghost / rekord">↺</button>
               </div>
             </div>
           </div>
@@ -177,6 +180,33 @@
             <button id="mpReadyBtn" class="btn-torn btn-paper btn-sm mp-ready-btn" type="button">READY</button>
             <button id="mpStartAllBtn" class="btn-torn btn-dark btn-sm" type="button" title="Start F2 Grid Countdown Now">F2 START</button>
           </div>
+          <div class="mp-settings">
+            <span class="garage-label">LOBBY PODEŠAVANJA</span>
+            <div class="mp-setting-grid">
+              <div class="mp-setting-item">
+                <span class="mp-setting-lbl">SAOBRAĆAJ</span>
+                <div class="seg-group" id="mpTrafficSelector">
+                  <button type="button" class="seg-btn active" data-traffic="on">ON</button>
+                  <button type="button" class="seg-btn" data-traffic="off">OFF</button>
+                </div>
+              </div>
+              <div class="mp-setting-item">
+                <span class="mp-setting-lbl">SUDARI</span>
+                <div class="seg-group" id="mpCollisionSelector">
+                  <button type="button" class="seg-btn active" data-collisions="on">ON</button>
+                  <button type="button" class="seg-btn" data-collisions="off">OFF</button>
+                </div>
+              </div>
+            </div>
+            <div class="mp-setting-item">
+              <span class="mp-setting-lbl">ATMOSFERA SOBE</span>
+              <div class="seg-group" id="mpMoodSelector">
+                <button type="button" class="seg-btn active" data-mpmood="golden">GOLDEN</button>
+                <button type="button" class="seg-btn" data-mpmood="midday">MIDDAY</button>
+                <button type="button" class="seg-btn" data-mpmood="dusk">DUSK</button>
+              </div>
+            </div>
+          </div>
           <div id="mpLobbyHint" class="mp-lobby-hint hidden"></div>
         </div>
       </div>
@@ -193,6 +223,7 @@
       <button id="hudRestartBtn" class="btn-torn btn-dark btn-sm" type="button" title="Restart Lap (R)">↺ R</button>
       <button id="hudGridStartBtn" class="btn-torn btn-dark btn-sm hidden" type="button" title="Start Synchronized F2 Grid Race">🏁 F2 GRID</button>
       <button id="hudCamBtn" class="btn-torn btn-dark btn-sm" type="button" title="Switch Camera (C)">CAM</button>
+      <button id="hudGhostBtn" class="btn-torn btn-dark btn-sm" type="button" title="Ghost ON/OFF" aria-pressed="true">👻 ON</button>
       <button id="hudFullscreenBtn" class="btn-torn btn-dark btn-sm" type="button" title="Toggle Fullscreen (F)">⛶</button>
       <button id="hudRadioBtn" class="radio-pill torn-box" type="button" title="Switch Radio Station (M)">
         <span class="eq-bars" id="hudEqBars"><i></i><i></i><i></i><i></i></span>

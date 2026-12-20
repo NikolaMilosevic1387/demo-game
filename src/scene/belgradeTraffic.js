@@ -1991,6 +1991,7 @@ export function buildBelgradeTraffic(track, callbacks = {}) {
   randomizeAll();
 
   const SYNC_CYCLE_SEC = 600; // 10-minute deterministic wrap so late joiners fast-forward in <20ms
+  let trafficEnabled = true;
 
   function fastForwardTo(targetSec) {
     const effTarget = ((Number(targetSec) || 0) % SYNC_CYCLE_SEC + SYNC_CYCLE_SEC) % SYNC_CYCLE_SEC;
@@ -2012,6 +2013,14 @@ export function buildBelgradeTraffic(track, callbacks = {}) {
     group,
     activeBubbles,
     vehicles,
+    setEnabled(on) {
+      trafficEnabled = !!on;
+      group.visible = trafficEnabled;
+      if (!trafficEnabled) {
+        activeBubbles.length = 0;
+      }
+    },
+    isEnabled: () => trafficEnabled,
     reset(seed, targetSimTime = 0) {
       if (seed !== undefined && seed !== null) {
         seedRng(seed);
@@ -2043,6 +2052,10 @@ export function buildBelgradeTraffic(track, callbacks = {}) {
       };
     },
     update(carState, dt, timeSec, isRacing) {
+      if (!trafficEnabled) {
+        if (activeBubbles.length) activeBubbles.length = 0;
+        return;
+      }
       globalHeckleCooldown = Math.max(0, globalHeckleCooldown - dt);
       globalHonkCooldown = Math.max(0, globalHonkCooldown - dt);
       globalPotholeCooldown = Math.max(0, globalPotholeCooldown - dt);

@@ -73,6 +73,11 @@ export function createMultiplayerManager(scene, callbacks = {}) {
   let roof = 'rally';
   let spec = 'rally';
   let mood = 'golden';
+  let roomSettings = {
+    mood: 'golden',
+    traffic: true,
+    collisions: true,
+  };
 
   let status = 'offline'; // 'offline' | 'connecting' | 'online'
   let pingMs = null;
@@ -134,6 +139,7 @@ export function createMultiplayerManager(scene, callbacks = {}) {
       ready: isReady,
       roomSeed,
       lobby,
+      settings: { ...roomSettings },
     });
   }
 
@@ -508,6 +514,27 @@ export function createMultiplayerManager(scene, callbacks = {}) {
         if (msg.radio) {
           callbacks.onRadioSync?.(msg.radio, msg.serverNow, { isWelcome: true });
         }
+        if (msg.settings && typeof msg.settings === 'object') {
+          roomSettings = {
+            mood: ['golden', 'midday', 'dusk'].includes(msg.settings.mood) ? msg.settings.mood : roomSettings.mood,
+            traffic: typeof msg.settings.traffic === 'boolean' ? msg.settings.traffic : roomSettings.traffic,
+            collisions: typeof msg.settings.collisions === 'boolean' ? msg.settings.collisions : roomSettings.collisions,
+          };
+          mood = roomSettings.mood;
+          callbacks.onSettingsChange?.({ ...roomSettings }, null, { isWelcome: true });
+        }
+        return;
+      }
+
+      if (msg.type === 'settings' && msg.settings && typeof msg.settings === 'object') {
+        roomSettings = {
+          mood: ['golden', 'midday', 'dusk'].includes(msg.settings.mood) ? msg.settings.mood : roomSettings.mood,
+          traffic: typeof msg.settings.traffic === 'boolean' ? msg.settings.traffic : roomSettings.traffic,
+          collisions: typeof msg.settings.collisions === 'boolean' ? msg.settings.collisions : roomSettings.collisions,
+        };
+        mood = roomSettings.mood;
+        emitStatus();
+        callbacks.onSettingsChange?.({ ...roomSettings }, msg.changedBy || null, { isWelcome: false });
         return;
       }
 
@@ -666,6 +693,16 @@ export function createMultiplayerManager(scene, callbacks = {}) {
     return sendJson({ type: 'radio_next', seq });
   }
 
+  function sendSettings(partial = {}) {
+    roomSettings = {
+      mood: ['golden', 'midday', 'dusk'].includes(partial.mood) ? partial.mood : roomSettings.mood,
+      traffic: typeof partial.traffic === 'boolean' ? partial.traffic : roomSettings.traffic,
+      collisions: typeof partial.collisions === 'boolean' ? partial.collisions : roomSettings.collisions,
+    };
+    emitStatus();
+    return sendJson({ type: 'settings', settings: roomSettings });
+  }
+
   function setReady(readyFlag) {
     isReady = !!readyFlag;
     sendJson({ type: 'ready', ready: isReady });
@@ -682,7 +719,7 @@ export function createMultiplayerManager(scene, callbacks = {}) {
    * so side-by-side rubs feel fair instead of pinball-y over online latency.
    */
   function resolveCarCollisions(localState, dt, onBump) {
-    if (status !== 'online') return;
+    if (status !== 'online' || !roomSettings.collisions) return;
     const minDist = 1.9; // Yugo body ~1.72m wide with clean door-to-door clearance
     const minDistSq = minDist * minDist;
     const nowPerf = performance.now();
@@ -1065,6 +1102,7 @@ export function createMultiplayerManager(scene, callbacks = {}) {
     sendFinish,
     sendRadioState,
     sendRadioNext,
+    sendSettings,
     isOnline: () => status === 'online',
     hasPeers: () => status === 'online' && peers.size > 0,
     setReady,
@@ -1089,6 +1127,7 @@ export function createMultiplayerManager(scene, callbacks = {}) {
       roomSeed,
       raceGoAt,
       lobby,
+      settings: { ...roomSettings },
     }),
   };
 }
