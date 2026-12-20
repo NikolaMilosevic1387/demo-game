@@ -1,8 +1,25 @@
 {
   // Worker name — must match the Worker name in Cloudflare Dashboard (Workers & Pages)
   "name": "yugo-run-beograd",
+  "main": "worker/index.js",
   "compatibility_date": "2026-12-01",
   "assets": {
-    "directory": "."
-  }
+    "directory": ".",
+    "binding": "ASSETS",
+    "run_worker_first": ["/ws", "/api/*"]
+  },
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "RACE_ROOM",
+        "class_name": "RaceRoom"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["RaceRoom"]
+    }
+  ]
 }

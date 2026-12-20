@@ -15,7 +15,8 @@ import { createYugoRadio } from './audio/yugoRadio.js';
 import { createDopplerTrafficAudio } from './audio/dopplerTrafficAudio.js';
 import { createGhostManager } from './ui/ghost.js';
 import { createHUD } from './ui/hud.js';
-import { clamp, lerp, wrapAngle } from './utils/geo.js';
+import { createMultiplayerManager } from './net/multiplayer.js';
+import { clamp, lerp, wrapAngle, formatTime } from './utils/geo.js';
 
 async function boot() {
   const canvas = document.getElementById('gameCanvas');
@@ -67,6 +68,22 @@ async function boot() {
   dopplerAudio.preload();
   const ghostMgr = createGhostManager();
   const camRig = createCameraRig(camera);
+  const mp = createMultiplayerManager(scene, {
+    onStatusChange: (info) => hud.updateMultiplayerStatus(info),
+    onPlayerJoin: (pname) => {
+      if (phase === 'race' || phase === 'countdown') {
+        hud.showLandmarkToast('ONLINE VOZAČ', `${pname} UŠAO U SOBU`, 1800);
+      }
+    },
+    onPlayerLeave: (pname) => {
+      if (phase === 'race' || phase === 'countdown') {
+        hud.showLandmarkToast('ONLINE VOZAČ', `${pname} NAPUSTIO SOBU`, 1600);
+      }
+    },
+    onPlayerFinish: (pname, lapTime) => {
+      hud.showLandmarkToast('🏁 ZAVRŠIO KRUG', `${pname} · ${formatTime(lapTime)}`, 2800);
+    },
+  });
 
   const traffic = buildBelgradeTraffic(track, {
     isMobile: gfx.isMobile,
@@ -119,6 +136,7 @@ async function boot() {
     onLapComplete: (stats) => {
       phase = 'finish';
       const bestRes = ghostMgr.finishLap(stats);
+      mp.sendFinish(stats.lapTime);
       hud.updateTitlePB(ghostMgr.getBest());
       hud.showFinish(stats, bestRes);
       hud.setPhase('finish');
@@ -181,17 +199,39 @@ async function boot() {
       const info = radio.cycleStation();
       hud.showLandmarkToast('YUGO RADIO', info.label, 1400);
     },
-    onPaintChange: (paintId) => yugo.setPaint(paintId),
-    onSpecChange: (specKey) => physics.setSpec(specKey),
+    onPaintChange: (paintId) => {
+      yugo.setPaint(paintId);
+      mp.updateProfile({ paint: paintId });
+    },
+    onSpecChange: (specKey) => {
+      physics.setSpec(specKey);
+      mp.updateProfile({ spec: specKey });
+    },
     onMoodChange: (mood) => {
       sky.setMood(mood);
       gfx.setMood(mood);
       yugo.setMood(mood);
+      mp.setMood(mood);
       landmarks.setMood(mood);
       props.setMood(mood);
     },
-    onRoofChange: (mode) => yugo.setRoofMode(mode),
+    onRoofChange: (mode) => {
+      yugo.setRoofMode(mode);
+      mp.updateProfile({ roof: mode });
+    },
     onGhostToggle: (on) => ghostMgr.setEnabled(on),
+    onMpJoin: (nameVal, roomVal) => {
+      mp.updateProfile({ name: nameVal });
+      mp.connect(roomVal);
+      const prefs = mp.getPrefs();
+      hud.setMpPrefs(prefs.name, prefs.room);
+      hud.showLandmarkToast('MULTIPLAYER', `SOBA: ${prefs.room}`, 1600);
+    },
+    onMpNameChange: (nameVal) => {
+      mp.updateProfile({ name: nameVal });
+      hud.setMpPrefs(mp.getPrefs().name, mp.getPrefs().room);
+    },
+    onMpCopyLink: () => mp.getShareUrl(),
     onSoundToggle: () => {
       audio.unlock();
       radio.unlock();
@@ -208,6 +248,11 @@ async function boot() {
   hud.setBackendBadge(gfx.backendLabel, gfx.isWebGPU);
   hud.updateTitlePB(ghostMgr.getBest());
   hud.setPhase('title');
+  {
+    const prefs = mp.getPrefs();
+    hud.setMpPrefs(prefs.name, prefs.room);
+    mp.connect(prefs.room);
+  }
 
   // 10. Unified Input Controller
   const input = createInputController({
@@ -256,6 +301,7 @@ async function boot() {
     get radio() { return radio.getStationInfo(); },
     get doppler() { return dopplerAudio.getTelemetry(); },
     get trafficSnapshot() { return traffic.getSnapshot(); },
+    get mp() { return mp.getPrefs(); },
     get state() { return physics.state; },
     startRace: startCountdown,
     setInspectCam(angOffset, dist, height) {
@@ -284,6 +330,7 @@ async function boot() {
   let fpsFrames = 0;
   let fpsAccum = 0;
   let displayFps = 60;
+  let mpBoardAccum = 0;
 
   // Previous physics pose for silky-smooth sub-step render interpolation (eliminates high-Hz car judder!)
   const prevPose = {
@@ -451,10 +498,19 @@ async function boot() {
     // Project 3D Belgrade taxi heckle & Wolt/Glovo speech bubbles
     hud.updateSpeechBubbles(traffic.activeBubbles, projectToScreen);
 
+    // Sync real-time multiplayer Yugo 45 rivals & name tags
+    mp.update(renderState, phase, dt, elapsed);
+    hud.updateMpLabels(mp.getLabels(), projectToScreen);
+
     // Update Race HUD & live Radio Tuner EQ
     if (phase === 'race' || phase === 'countdown') {
-      hud.updateRaceHUD(st, ghostPose, displayFps, gfx.backendLabel);
+      hud.updateRaceHUD(st, ghostPose, displayFps, gfx.backendLabel, mp.getMiniMapPeers());
       hud.updateRadioUI(stationInfo, beatState);
+      mpBoardAccum += dt;
+      if (mpBoardAccum >= 0.25) {
+        mpBoardAccum = 0;
+        hud.updateMpStandings(mp.getStandings(st, phase, track.totalLength));
+      }
     }
 
     // Render frame through WebGPURenderer + TSL Ink Outline Pipeline!

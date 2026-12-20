@@ -61,6 +61,11 @@ export function createInputController(callbacks = {}) {
   };
 
   const onKeyDown = (e) => {
+    const tag = e.target?.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || e.target?.isContentEditable) {
+      if (e.code === 'Escape') e.target.blur();
+      return;
+    }
     const code = e.code;
     if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(code)) {
       e.preventDefault();

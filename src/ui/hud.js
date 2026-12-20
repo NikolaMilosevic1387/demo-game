@@ -86,6 +86,67 @@ export function createHUD(track, callbacks) {
   el('finishRetryBtn').addEventListener('click', blurThen(() => callbacks.onRestart?.()));
   el('finishMenuBtn').addEventListener('click', blurThen(() => callbacks.onMenu?.()));
 
+  // Multiplayer Lobby Controls
+  const mpNameInput = el('mpNameInput');
+  const mpRoomInput = el('mpRoomInput');
+  const mpJoinBtn = el('mpJoinBtn');
+  const mpCopyBtn = el('mpCopyBtn');
+  const mpStatusBadge = el('mpStatusBadge');
+  const domMpLabelsLayer = el('mpLabelsLayer');
+  const domMpBoard = el('hudMpBoard');
+  const domMpRoom = el('hudMpRoom');
+  const domMpPing = el('hudMpPing');
+  const domMpList = el('hudMpList');
+
+  const mpTagPool = [];
+  if (domMpLabelsLayer) {
+    for (let i = 0; i < 16; i++) {
+      const tag = document.createElement('div');
+      tag.className = 'mp-name-tag hidden';
+      tag.innerHTML = '<span class="mp-name-dot"></span><span class="mp-name-txt"></span><span class="mp-name-dist"></span>';
+      domMpLabelsLayer.appendChild(tag);
+      mpTagPool.push({
+        root: tag,
+        dot: tag.children[0],
+        txt: tag.children[1],
+        dist: tag.children[2],
+      });
+    }
+  }
+
+  mpJoinBtn?.addEventListener('click', blurThen(() => {
+    callbacks.onMpJoin?.(mpNameInput?.value || '', mpRoomInput?.value || 'BEOGRAD');
+  }));
+  mpRoomInput?.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Enter') {
+      ev.preventDefault();
+      mpRoomInput.blur();
+      callbacks.onMpJoin?.(mpNameInput?.value || '', mpRoomInput.value || 'BEOGRAD');
+    }
+  });
+  mpNameInput?.addEventListener('change', () => {
+    callbacks.onMpNameChange?.(mpNameInput.value || '');
+  });
+  mpNameInput?.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Enter') {
+      ev.preventDefault();
+      mpNameInput.blur();
+      callbacks.onMpNameChange?.(mpNameInput.value || '');
+    }
+  });
+  mpCopyBtn?.addEventListener('click', blurThen(async () => {
+    const url = callbacks.onMpCopyLink?.();
+    if (!url) return;
+    try {
+      await navigator.clipboard.writeText(url);
+      showToast('INVITE LINK', 'KOPIRANO U CLIPBOARD!', 1800);
+      mpCopyBtn.textContent = 'COPIED!';
+      setTimeout(() => { mpCopyBtn.textContent = 'COPY LINK'; }, 1400);
+    } catch {
+      window.prompt('Kopiraj link sobe:', url);
+    }
+  }));
+
   const soundBtn = el('soundToggleTitle');
   soundBtn.addEventListener('click', () => {
     const next = callbacks.onSoundToggle?.();
@@ -345,7 +406,7 @@ export function createHUD(track, callbacks) {
     bctx.stroke();
   }
 
-  function drawHudMiniMap(state, ghostPose) {
+  function drawHudMiniMap(state, ghostPose, remotePeers = null) {
     const w = miniCanvas.width;
     const h = miniCanvas.height;
     miniCtx.clearRect(0, 0, w, h);
@@ -357,6 +418,19 @@ export function createHUD(track, callbacks) {
       miniCtx.beginPath();
       miniCtx.arc(gx, gy, 3.2, 0, Math.PI * 2);
       miniCtx.fill();
+    }
+
+    if (remotePeers && remotePeers.length > 0) {
+      for (const rp of remotePeers) {
+        const [rx, ry] = projectToCanvas(rp.x, rp.z, w, h, 10);
+        miniCtx.fillStyle = rp.colorHex || '#f5c518';
+        miniCtx.strokeStyle = '#121212';
+        miniCtx.lineWidth = 1.2;
+        miniCtx.beginPath();
+        miniCtx.arc(rx, ry, 3.4, 0, Math.PI * 2);
+        miniCtx.fill();
+        miniCtx.stroke();
+      }
     }
 
     const [cx, cy] = projectToCanvas(state.x, state.z, w, h, 10);
@@ -477,8 +551,81 @@ export function createHUD(track, callbacks) {
         : '';
       showToast(`SECTOR ${sectorIdx} SPLIT`, `${secTime.toFixed(2)}s${deltaStr}`, 2200);
     },
-    showLandmarkToast(kicker, name) {
-      showToast(kicker, name, 2100);
+    showLandmarkToast(kicker, name, dur = 2100) {
+      showToast(kicker, name, dur);
+    },
+    setMpPrefs(name, room) {
+      if (mpNameInput && document.activeElement !== mpNameInput) mpNameInput.value = name;
+      if (mpRoomInput && document.activeElement !== mpRoomInput) mpRoomInput.value = room;
+    },
+    updateMultiplayerStatus(info) {
+      if (!mpStatusBadge) return;
+      if (info.status === 'online') {
+        mpStatusBadge.className = 'mp-status-pill online';
+        const pingTxt = info.pingMs !== null ? ` · ${info.pingMs}ms` : '';
+        mpStatusBadge.textContent = `ONLINE · ${info.online}${pingTxt}`;
+      } else if (info.status === 'connecting') {
+        mpStatusBadge.className = 'mp-status-pill connecting';
+        mpStatusBadge.textContent = 'CONNECTING...';
+      } else {
+        mpStatusBadge.className = 'mp-status-pill offline';
+        mpStatusBadge.textContent = 'OFFLINE · SOLO';
+      }
+      if (domMpRoom) domMpRoom.textContent = info.room || 'BEOGRAD';
+      if (domMpPing) domMpPing.textContent = info.pingMs !== null ? `${info.pingMs}ms` : '--ms';
+      if (domMpBoard && info.status !== 'online') {
+        domMpBoard.classList.add('hidden');
+      }
+    },
+    updateMpLabels(labels, projectToScreen) {
+      for (let i = 0; i < mpTagPool.length; i++) {
+        const slot = mpTagPool[i];
+        const lb = labels[i];
+        if (!lb || lb.dist > 450) {
+          slot.root.classList.add('hidden');
+          continue;
+        }
+        const pt = projectToScreen(lb.x, lb.y, lb.z);
+        if (!pt || pt.x < -80 || pt.x > window.innerWidth + 80 || pt.y < -40 || pt.y > window.innerHeight + 40) {
+          slot.root.classList.add('hidden');
+          continue;
+        }
+        slot.dot.style.background = lb.colorHex || '#e6332a';
+        slot.txt.textContent = lb.name;
+        slot.dist.textContent = lb.dist > 8 ? `${Math.round(lb.dist)}m` : '';
+        slot.root.style.borderBottomColor = lb.colorHex || '#121212';
+        slot.root.style.left = `${clamp(pt.x, 60, window.innerWidth - 60).toFixed(0)}px`;
+        slot.root.style.top = `${clamp(pt.y, 44, window.innerHeight - 36).toFixed(0)}px`;
+        slot.root.classList.remove('hidden');
+      }
+    },
+    updateMpStandings(standings) {
+      if (!domMpBoard || !domMpList) return;
+      if (!standings || standings.length === 0) {
+        domMpBoard.classList.add('hidden');
+        return;
+      }
+      domMpBoard.classList.remove('hidden');
+      const top = standings.slice(0, 6);
+      domMpList.innerHTML = '';
+      for (let i = 0; i < top.length; i++) {
+        const p = top[i];
+        const row = document.createElement('div');
+        row.className = 'mp-row' + (p.isSelf ? ' is-self' : '');
+        const dot = document.createElement('span');
+        dot.className = 'mp-row-dot';
+        dot.style.background = p.colorHex;
+        const nm = document.createElement('span');
+        nm.className = 'mp-row-name';
+        nm.textContent = `${i + 1}. ${p.name}`;
+        const val = document.createElement('span');
+        val.className = 'mp-row-val';
+        val.textContent = p.finished && p.finishTime ? formatTime(p.finishTime) : `${p.pct}%`;
+        row.appendChild(dot);
+        row.appendChild(nm);
+        row.appendChild(val);
+        domMpList.appendChild(row);
+      }
     },
     updateRadioUI(stationInfo, beatState) {
       if (!domRadioBtn) return;
@@ -571,7 +718,7 @@ export function createHUD(track, callbacks) {
         deltaEl.style.color = '#f5c518';
       }
     },
-    updateRaceHUD(state, ghostPose, fps, backendLabel) {
+    updateRaceHUD(state, ghostPose, fps, backendLabel, remotePeers = null) {
       hudTick++;
       const isHalfTick = (hudTick & 1) === 0;
       if (isHalfTick || state.lapTime === 0) {
@@ -661,7 +808,7 @@ export function createHUD(track, callbacks) {
           drawTrackAheadRadar(state);
         }
         if (miniCanvas.offsetParent !== null) {
-          drawHudMiniMap(state, ghostPose);
+          drawHudMiniMap(state, ghostPose, remotePeers);
         }
       }
     },

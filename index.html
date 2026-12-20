@@ -24,6 +24,7 @@
   <div id="viewport">
     <canvas id="gameCanvas"></canvas>
     <div id="speechLayer" class="speech-layer" aria-hidden="true"></div>
+    <div id="mpLabelsLayer" class="mp-labels-layer" aria-hidden="true"></div>
     <div id="musicNotesLayer" class="notes-layer" aria-hidden="true"></div>
     <div class="vignette-overlay" aria-hidden="true"></div>
   </div>
@@ -149,6 +150,28 @@
             <span><i class="dot dot-s3"></i>S3 MOST/KALDRMA</span>
           </div>
         </div>
+
+        <!-- Multiplayer Room Card -->
+        <div class="card-dark torn-box mp-lobby-card">
+          <div class="card-header">
+            <span class="card-title">MULTIPLAYER</span>
+            <span id="mpStatusBadge" class="mp-status-pill offline">OFFLINE · SOLO</span>
+          </div>
+          <div class="mp-form-row">
+            <div class="mp-field">
+              <label for="mpNameInput" class="garage-label">VOZAČ</label>
+              <input id="mpNameInput" class="mp-input" type="text" maxlength="14" placeholder="YUGO_45" autocomplete="off" spellcheck="false" />
+            </div>
+            <div class="mp-field">
+              <label for="mpRoomInput" class="garage-label">SOBA</label>
+              <input id="mpRoomInput" class="mp-input" type="text" maxlength="16" placeholder="BEOGRAD" autocomplete="off" spellcheck="false" />
+            </div>
+          </div>
+          <div class="mp-actions">
+            <button id="mpJoinBtn" class="btn-torn btn-paper btn-sm mp-join-btn" type="button">JOIN ROOM</button>
+            <button id="mpCopyBtn" class="btn-torn btn-dark btn-sm" type="button" title="Copy Room Invite Link">COPY LINK</button>
+          </div>
+        </div>
       </div>
     </div>
   </section>
@@ -194,11 +217,18 @@
       </div>
     </div>
 
-    <!-- Top-Right: Compact Circuit Progress + Landmark Callout -->
+    <!-- Top-Right: Compact Circuit Progress + Multiplayer Standings -->
     <div class="hud-top-right">
       <div class="mini-circuit-box torn-box">
         <canvas id="hudMiniMap" width="116" height="116"></canvas>
         <div id="hudProgressPct" class="progress-pct mono-val">0%</div>
+      </div>
+      <div id="hudMpBoard" class="mp-board torn-box hidden">
+        <div class="mp-board-head">
+          <span id="hudMpRoom">BEOGRAD</span>
+          <span id="hudMpPing" class="mono-val">--ms</span>
+        </div>
+        <div id="hudMpList" class="mp-board-list"></div>
       </div>
     </div>
 

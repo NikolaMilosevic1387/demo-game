@@ -1383,3 +1383,217 @@ body.is-mobile .controls-strip {
   100% { opacity: 0; transform: translate(calc(-50% + var(--nx, 16px)), -72px) scale(0.85) rotate(14deg); }
 }
 
+/* ==========================================================================
+   MULTIPLAYER LOBBY, NAME TAGS & LIVE STANDINGS
+   ========================================================================== */
+
+.title-right {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  align-items: stretch;
+}
+
+.mp-lobby-card {
+  width: 100%;
+  max-width: 292px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.mp-status-pill {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  padding: 2px 6px;
+  border-radius: 2px;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.mp-status-pill.online {
+  background: #16a34a;
+  color: #ffffff;
+}
+
+.mp-status-pill.connecting {
+  background: var(--yellow);
+  color: var(--ink);
+}
+
+.mp-status-pill.offline {
+  background: #2f2d2a;
+  color: #b7b3ab;
+}
+
+.mp-form-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.mp-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.mp-input {
+  width: 100%;
+  background: #262421;
+  color: var(--paper-warm);
+  border: 2px solid #3f3b36;
+  padding: 6px 8px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  outline: none;
+  -webkit-user-select: text;
+  user-select: text;
+  touch-action: manipulation;
+}
+
+.mp-input:focus {
+  border-color: var(--yellow);
+  background: #1a1816;
+}
+
+.mp-actions {
+  display: flex;
+  gap: 7px;
+}
+
+.mp-join-btn {
+  flex: 1;
+}
+
+/* Live In-Race Standings under minimap */
+.hud-top-right {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.mp-board {
+  background: rgba(18, 18, 18, 0.88);
+  padding: 7px 9px;
+  min-width: 152px;
+  max-width: 186px;
+}
+
+.mp-board-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: var(--yellow);
+  border-bottom: 1px solid rgba(236, 234, 228, 0.18);
+  padding-bottom: 3px;
+  margin-bottom: 4px;
+}
+
+.mp-board-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.mp-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--paper);
+  white-space: nowrap;
+}
+
+.mp-row.is-self {
+  color: var(--yellow);
+}
+
+.mp-row-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  border: 1px solid rgba(255, 255, 255, 0.7);
+}
+
+.mp-row-name {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mp-row-val {
+  color: #d6d2c9;
+  font-size: 9.5px;
+}
+
+.mp-row.is-self .mp-row-val {
+  color: var(--yellow);
+}
+
+/* Floating 3D Remote Player Name Tags */
+.mp-labels-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 14;
+}
+
+.mp-name-tag {
+  position: absolute;
+  transform: translate(-50%, -100%);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 7px;
+  background: rgba(18, 18, 18, 0.88);
+  color: var(--paper-warm);
+  border: 2px solid var(--ink);
+  border-bottom-width: 3px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  box-shadow: 2px 3px 0 rgba(0, 0, 0, 0.45);
+  will-change: left, top;
+}
+
+.mp-name-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.mp-name-dist {
+  color: #a8a29e;
+  font-size: 9px;
+}
+
+@media (max-width: 900px) {
+  .mp-lobby-card {
+    max-width: none;
+  }
+  .mp-board {
+    min-width: 124px;
+    padding: 5px 7px;
+  }
+}
+
+
