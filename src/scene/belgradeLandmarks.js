@@ -322,40 +322,545 @@ export function buildBelgradeLandmarks(track) {
   }
 
   // ========================================================================
-  // 7. CERAK VINOGRADI: Iconic 1980s Stepped Yugoslav Terraced Blocks + Basketball Court ("Teren")!
+  // 7. CERAK VINOGRADI: Overhead Entry Archway, Stepped Terraced Blocks,
+  //    Murals & Graffiti Walls, Upgraded "Cerak Teren" Court & FLYING RAVENS!
   // ========================================================================
+  const cerakRavens = [];
   {
-    const c = lm.cerakCenter;
-    // Two iconic stepped Cerak Vinogradi terraced concrete & terracotta apartment blocks
-    for (const [ox, oz, rot] of [[-26, -34, 0.12], [44, -22, -0.18], [-12, 92, 0.08]]) {
-      const blk = [
-        // Wide concrete/brick ground base + stepped upper terraces + signature pitched terracotta eaves
-        makeBoxPart(34, 10, 16, 0, 5, 0, '#c8beb0'),
-        makeBoxPart(28, 9, 14, 0, 14.5, 0, '#d6b692'),
-        makeBoxPart(22, 8, 12, 0, 23, 0, '#dfd4c2'),
-        makeBoxPart(35.2, 1.3, 17.2, 0, 10.2, 0, '#a64836'),
-        makeBoxPart(29.2, 1.3, 15.2, 0, 19.2, 0, '#a64836'),
-        makeBoxPart(23.5, 2.2, 13.5, 0, 28, 0, '#9e4130'),
-        // Horizontal dark Belgrade block windows
-        makeBoxPart(34.3, 2.2, 16.3, 0, 5.2, 0, '#2a3742'),
-        makeBoxPart(28.3, 2.2, 14.3, 0, 14.5, 0, '#2a3742'),
-        makeBoxPart(22.3, 2.2, 12.3, 0, 23.0, 0, '#2a3742'),
+    const cRange = track.cerakRange;
+    const cStart = cRange.start;
+    const cEnd = cRange.end;
+    const cLen = Math.max(80, cEnd - cStart);
+
+    // Helper: draw a crisp stylized raven silhouette on a 2D canvas
+    const drawRavenSilhouette = (ctx, cx, cy, scale, flip = 1) => {
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.scale(scale * flip, scale);
+      ctx.fillStyle = '#0f1218';
+      ctx.beginPath();
+      // Left swept wing -> head/beak -> right swept wing -> tail
+      ctx.moveTo(-48, -14);
+      ctx.quadraticCurveTo(-24, -34, -6, -10);
+      ctx.lineTo(2, -18);
+      ctx.lineTo(14, -15); // beak
+      ctx.lineTo(5, -10);
+      ctx.quadraticCurveTo(22, -32, 48, -12);
+      ctx.quadraticCurveTo(24, 4, 8, 2);
+      ctx.lineTo(10, 22);
+      ctx.lineTo(0, 14);
+      ctx.lineTo(-10, 22);
+      ctx.lineTo(-8, 2);
+      ctx.quadraticCurveTo(-24, 4, -48, -14);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    };
+
+    const makeCanvasTex = (w, h, drawFn) => {
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      drawFn(ctx, w, h);
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    };
+
+    const makeCerakBannerTex = (topText, subText, accent = '#f5c518', isExit = false) =>
+      makeCanvasTex(1024, 256, (ctx, w, h) => {
+        // Dark weathered steel/asphalt background
+        ctx.fillStyle = isExit ? '#172026' : '#111318';
+        ctx.fillRect(0, 0, w, h);
+        // Subtle gritty top/bottom hazard stripes
+        ctx.fillStyle = accent;
+        ctx.fillRect(0, 0, w, 18);
+        ctx.fillRect(0, h - 18, w, 18);
+        ctx.fillStyle = '#c81e1e';
+        for (let sx = -40; sx < w + 40; sx += 56) {
+          ctx.beginPath();
+          ctx.moveTo(sx, 0);
+          ctx.lineTo(sx + 22, 0);
+          ctx.lineTo(sx + 6, 18);
+          ctx.lineTo(sx - 16, 18);
+          ctx.closePath();
+          ctx.fill();
+        }
+        // Subtle inner border
+        ctx.strokeStyle = accent;
+        ctx.lineWidth = 4;
+        ctx.strokeRect(20, 30, w - 40, h - 60);
+
+        // Crisp circular emblem badges behind twin ravens so they pop on the dark banner
+        ctx.strokeStyle = '#e5e7eb';
+        ctx.lineWidth = 3;
+        ctx.fillStyle = isExit ? '#2b3e30' : '#991b1b';
+        ctx.beginPath();
+        ctx.arc(118, 128, 60, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(w - 118, 128, 60, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        drawRavenSilhouette(ctx, 118, 130, 1.15, 1);
+        drawRavenSilhouette(ctx, w - 118, 130, 1.15, -1);
+
+        // Bold street/highway typography
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = '#f8fafc';
+        ctx.font = '900 72px "Arial Black", Impact, sans-serif';
+        ctx.fillText(topText, w * 0.5, 102, 620);
+
+        ctx.fillStyle = accent;
+        ctx.font = '800 38px Consolas, "Courier New", monospace';
+        ctx.fillText(subText, w * 0.5, 174, 620);
+      });
+
+    const makeCerakMuralTex = () =>
+      makeCanvasTex(1024, 512, (ctx, w, h) => {
+        // Brutalist concrete base wall
+        ctx.fillStyle = '#b7aea0';
+        ctx.fillRect(0, 0, w, h);
+        // Subtle horizontal concrete panel seams
+        ctx.fillStyle = 'rgba(0,0,0,0.08)';
+        for (let y = 64; y < h; y += 64) ctx.fillRect(0, y, w, 4);
+        // Dramatic crimson-amber sunset band
+        const grad = ctx.createLinearGradient(0, 40, 0, h - 40);
+        grad.addColorStop(0, '#18181b');
+        grad.addColorStop(0.45, '#7f1d1d');
+        grad.addColorStop(0.8, '#d97706');
+        grad.addColorStop(1, '#111318');
+        ctx.fillStyle = grad;
+        ctx.fillRect(36, 36, w - 72, h - 72);
+
+        // Oversized stylized sun disc behind the raven
+        ctx.fillStyle = '#f59e0b';
+        ctx.beginPath();
+        ctx.arc(w * 0.5, 220, 145, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Huge iconic flying raven silhouette in the mural center
+        drawRavenSilhouette(ctx, w * 0.5, 210, 4.4, 1);
+
+        // Paint drip / stencil border accents
+        ctx.fillStyle = '#f8fafc';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.font = '900 108px "Arial Black", Impact, sans-serif';
+        ctx.fillText('CERAK', w * 0.5, 365);
+        ctx.fillStyle = '#fbbf24';
+        ctx.font = '800 44px Consolas, monospace';
+        ctx.fillText('VINOGRADI · CRNI CERAK · CC', w * 0.5, 434);
+      });
+
+    const makeGraffitiWallTex = (title, sub) =>
+      makeCanvasTex(512, 256, (ctx, w, h) => {
+        ctx.fillStyle = '#9c9589';
+        ctx.fillRect(0, 0, w, h);
+        // Spray paint base slash
+        ctx.fillStyle = '#181b22';
+        ctx.fillRect(0, 148, w, 108);
+        ctx.fillStyle = '#b91c1c';
+        ctx.beginPath();
+        ctx.moveTo(0, 130);
+        ctx.lineTo(w, 96);
+        ctx.lineTo(w, 165);
+        ctx.lineTo(0, 180);
+        ctx.closePath();
+        ctx.fill();
+
+        // Stencil raven
+        drawRavenSilhouette(ctx, 88, 92, 1.3, 1);
+        drawRavenSilhouette(ctx, 436, 78, 0.9, -1);
+
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = '#0b0d12';
+        ctx.font = '900 84px "Arial Black", Impact, sans-serif';
+        ctx.fillText(title, w * 0.5 + 16, 124);
+        ctx.fillStyle = '#facc15';
+        ctx.font = '900 84px "Arial Black", Impact, sans-serif';
+        ctx.fillText(title, w * 0.5 + 11, 118);
+
+        ctx.fillStyle = '#f8fafc';
+        ctx.font = '800 28px Consolas, monospace';
+        ctx.fillText(sub, w * 0.5, 208);
+      });
+
+    const makeCourtTex = () =>
+      makeCanvasTex(512, 256, (ctx, w, h) => {
+        // Weathered Belgrade concrete/slate apron
+        ctx.fillStyle = '#475569';
+        ctx.fillRect(0, 0, w, h);
+        // Inner court terracotta/blue paint
+        ctx.fillStyle = '#2d4659';
+        ctx.fillRect(24, 20, w - 48, h - 40);
+        // Key / paint zones in weathered brick red
+        ctx.fillStyle = '#9e4130';
+        ctx.fillRect(24, h * 0.5 - 38, 92, 76);
+        ctx.fillRect(w - 116, h * 0.5 - 38, 92, 76);
+        // Crisp court lines
+        ctx.strokeStyle = '#f4f0e6';
+        ctx.lineWidth = 4;
+        ctx.strokeRect(24, 20, w - 48, h - 40);
+        // Half-court line & circle
+        ctx.beginPath();
+        ctx.moveTo(w * 0.5, 20);
+        ctx.lineTo(w * 0.5, h - 20);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(w * 0.5, h * 0.5, 32, 0, Math.PI * 2);
+        ctx.stroke();
+        // 3-point arcs
+        ctx.beginPath();
+        ctx.arc(62, h * 0.5, 86, -Math.PI * 0.44, Math.PI * 0.44);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(w - 62, h * 0.5, 86, Math.PI * 0.56, Math.PI * 1.44);
+        ctx.stroke();
+        // Free-throw circles
+        ctx.beginPath();
+        ctx.arc(116, h * 0.5, 26, -Math.PI * 0.5, Math.PI * 0.5);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(w - 116, h * 0.5, 26, Math.PI * 0.5, Math.PI * 1.5);
+        ctx.stroke();
+      });
+
+    // Helper: static perched raven geometry (added to staticParts)
+    const makePerchedRavenParts = (x, y, z, rotY = 0, scale = 1.0) => {
+      const m = new THREE.Matrix4()
+        .makeTranslation(x, y, z)
+        .multiply(new THREE.Matrix4().makeRotationY(rotY))
+        .multiply(new THREE.Matrix4().makeScale(scale, scale, scale));
+      const parts = [
+        // Body angled slightly upright
+        makeBoxPart(0.32, 0.36, 0.62, 0, 0.32, 0, '#11141c', -0.28, 0, 0, 0.01),
+        // Folded dark wings
+        makeBoxPart(0.08, 0.24, 0.52, -0.18, 0.31, -0.04, '#1b202c', -0.25, 0.08, 0, 0),
+        makeBoxPart(0.08, 0.24, 0.52,  0.18, 0.31, -0.04, '#1b202c', -0.25, -0.08, 0, 0),
+        // Head + sharp beak
+        makeBoxPart(0.24, 0.22, 0.26, 0, 0.52, 0.24, '#0f1218', 0, 0, 0, 0),
+        makeConePart(0.06, 0.24, 4, 0, 0.50, 0.44, '#2d333d', Math.PI * 0.5, 0, 0),
+        // Tail feathers
+        makeBoxPart(0.24, 0.07, 0.46, 0, 0.14, -0.44, '#0e1016', 0.35, 0, 0, 0),
       ];
-      pushLocal(staticParts, blk, c.x + ox, c.y - 2.2, c.z + oz, rot);
+      for (const p of parts) p.applyMatrix4(m);
+      return parts;
+    };
+
+    // Helper: animated flying raven with articulated flapping wings!
+    const ravenBodyMat = new THREE.MeshStandardMaterial({
+      color: '#11141c',
+      roughness: 0.42,
+      metalness: 0.22,
+      flatShading: true,
+    });
+    const ravenWingMat = new THREE.MeshStandardMaterial({
+      color: '#1c212e',
+      roughness: 0.48,
+      metalness: 0.26,
+      flatShading: true,
+      side: THREE.DoubleSide,
+    });
+    const ravenBeakMat = new THREE.MeshStandardMaterial({
+      color: '#3a404d',
+      roughness: 0.5,
+      flatShading: true,
+    });
+
+    const createFlyingRaven = (scale = 1.0) => {
+      const root = new THREE.Group();
+
+      // Sleek body
+      const body = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.28, 1.05), ravenBodyMat);
+      root.add(body);
+
+      // Head + sharp wedge beak facing +Z
+      const head = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.22, 0.32), ravenBodyMat);
+      head.position.set(0, 0.06, 0.56);
+      root.add(head);
+      const beak = new THREE.Mesh(new THREE.ConeGeometry(0.065, 0.28, 4), ravenBeakMat);
+      beak.rotation.x = Math.PI * 0.5;
+      beak.position.set(0, 0.05, 0.82);
+      root.add(beak);
+
+      // Wedge tail fan at -Z
+      const tail = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.06, 0.62), ravenBodyMat);
+      tail.position.set(0, -0.02, -0.74);
+      root.add(tail);
+
+      // Articulated Left & Right Wings (inner broad wing + swept outer wingtip!)
+      const buildWing = (side) => {
+        const pivot = new THREE.Group();
+        pivot.position.set(side * 0.16, 0.06, 0.06);
+
+        const inner = new THREE.Mesh(new THREE.BoxGeometry(1.02, 0.06, 0.64), ravenWingMat);
+        inner.position.set(side * 0.50, 0, -0.04);
+        inner.rotation.y = side * -0.14;
+        pivot.add(inner);
+
+        const outer = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.045, 0.40), ravenBodyMat);
+        outer.position.set(side * 1.32, 0.02, -0.22);
+        outer.rotation.y = side * -0.36;
+        pivot.add(outer);
+
+        return pivot;
+      };
+
+      const leftWing = buildWing(-1);
+      const rightWing = buildWing(1);
+      root.add(leftWing, rightWing);
+
+      root.scale.setScalar(scale);
+      group.add(root);
+      return { root, leftWing, rightWing };
+    };
+
+    // Helper: Overhead Steel-Truss Cerak Portal Archway spanning cleanly over the road
+    const buildCerakArchway = (sPos, topText, subText, accent = '#f5c518', isExit = false) => {
+      const pt = track.sampleAt(sPos);
+      const spanHalf = pt.barrierHalfWidth + 2.2;
+      const beamY = 7.4;
+      const archLocal = [
+        // Concrete foundation piers outside barriers
+        makeBoxPart(2.2, 2.2, 2.2, -spanHalf, 0.9, 0, '#8f887d'),
+        makeBoxPart(2.2, 2.2, 2.2,  spanHalf, 0.9, 0, '#8f887d'),
+        // Dark steel vertical truss columns
+        makeBoxPart(0.95, beamY + 1.2, 0.95, -spanHalf, beamY * 0.5 + 0.6, 0, '#22262f'),
+        makeBoxPart(0.95, beamY + 1.2, 0.95,  spanHalf, beamY * 0.5 + 0.6, 0, '#22262f'),
+        // Subtle hazard yellow/crimson pier bands
+        makeBoxPart(1.08, 0.9, 1.08, -spanHalf, 2.4, 0, accent),
+        makeBoxPart(1.08, 0.9, 1.08,  spanHalf, 2.4, 0, accent),
+        // Heavy horizontal overhead gantry truss
+        makeBoxPart(spanHalf * 2 + 1.6, 1.0, 1.1, 0, beamY + 0.8, 0, '#1f242d'),
+        makeBoxPart(spanHalf * 2 + 0.6, 0.35, 0.6, 0, beamY + 1.85, 0, '#2d3340'),
+        // Perched ravens watching drivers enter Cerak!
+        ...makePerchedRavenParts(-3.8, beamY + 2.02, 0.1, 0.3, 1.35),
+        ...makePerchedRavenParts(4.2, beamY + 2.02, -0.05, -0.6, 1.2),
+        ...makePerchedRavenParts(-spanHalf, beamY + 1.25, 0, 0.4, 1.3),
+      ];
+      pushLocal(staticParts, archLocal, pt.x, pt.y, pt.z, pt.yaw);
+
+      // Glowing amber/crimson top beacons
+      const beaconLocal = [
+        makeBoxPart(0.55, 0.55, 0.55, -spanHalf, beamY + 1.55, 0, isExit ? '#38bdf8' : '#ef4444', 0, 0, 0, 0),
+        makeBoxPart(0.55, 0.55, 0.55,  spanHalf, beamY + 1.55, 0, isExit ? '#38bdf8' : '#ef4444', 0, 0, 0, 0),
+      ];
+      pushLocal(glowParts, beaconLocal, pt.x, pt.y, pt.z, pt.yaw);
+
+      // Double-sided high-contrast Cerak banner mounted on the truss
+      const bannerTex = makeCerakBannerTex(topText, subText, accent, isExit);
+      const bannerMat = new THREE.MeshStandardMaterial({
+        map: bannerTex,
+        roughness: 0.48,
+        metalness: 0.15,
+      });
+      const bannerW = Math.min(13.2, spanHalf * 2 - 1.0);
+      const bannerMesh = new THREE.Mesh(new THREE.BoxGeometry(bannerW, 2.7, 0.28), bannerMat);
+      bannerMesh.position.set(pt.x, pt.y + beamY - 0.15, pt.z);
+      bannerMesh.rotation.y = pt.yaw;
+      group.add(bannerMesh);
+    };
+
+    // 1. Entry Archway right where you cross into Cerak Vinogradi!
+    buildCerakArchway(cStart + 6, 'ЦЕРАК ВИНОГРАДИ', 'CRNI CERAK · CC ZONA', '#f5c518', false);
+    // 2. Exit Gantry heading into Košutnjak forest stage
+    buildCerakArchway(cEnd - 10, 'CERAK TEREN', '→ KOŠUTNJAK OFF-ROAD', '#fb923c', true);
+
+    // 3. Stepped Cerak Vinogradi Terraced Concrete & Terracotta Blocks lined right along the corridor!
+    const buildCerakBlock = (wx, wy, wz, rotY, tiers = 3, withMural = false) => {
+      const baseW = 32;
+      const baseD = 15;
+      const blk = [
+        // Concrete colonnade ground floor + dark recessed retail base
+        makeBoxPart(baseW, 9.5, baseD, 0, 4.75, 0, '#b9afa1'),
+        makeBoxPart(baseW + 0.35, 3.1, baseD + 0.35, 0, 1.55, 0, '#3a3d42', 0, 0, 0, 0),
+        // Signature Cerak pitched terracotta eaves between every stepped terrace!
+        makeBoxPart(baseW + 1.8, 1.4, baseD + 1.8, 0, 9.6, 0, '#9e3f30'),
+        // Second terraced tier
+        makeBoxPart(baseW - 5, 8.8, baseD - 2.0, 0, 14.3, -0.5, '#cbb190'),
+        makeBoxPart(baseW - 3.2, 1.35, baseD - 0.3, 0, 18.8, -0.5, '#a64836'),
+      ];
+      // Horizontal Belgrade modernist window strips
+      blk.push(makeBoxPart(baseW + 0.3, 2.1, baseD + 0.3, 0, 6.2, 0, '#27333f', 0, 0, 0, 0));
+      blk.push(makeBoxPart(baseW - 4.6, 2.1, baseD - 1.6, 0, 14.5, -0.5, '#27333f', 0, 0, 0, 0));
+
+      let topY = 19.2;
+      if (tiers >= 3) {
+        blk.push(makeBoxPart(baseW - 10, 7.8, baseD - 3.8, 0, 22.8, -1.0, '#ddd2bf'));
+        blk.push(makeBoxPart(baseW - 9.6, 2.0, baseD - 3.4, 0, 23.0, -1.0, '#27333f', 0, 0, 0, 0));
+        blk.push(makeBoxPart(baseW - 8.2, 2.1, baseD - 2.0, 0, 27.6, -1.0, '#943a2b'));
+        topY = 28.6;
+      }
+      // Rooftop elevator shaft + classic Belgrade TV antennas
+      blk.push(makeBoxPart(4.6, 4.2, 4.2, -5.5, topY + 1.8, -1.0, '#a89f92'));
+      blk.push(makeCylinderPart(0.08, 0.11, 6.2, 5, 5.2, topY + 3.0, -1.0, '#374151'));
+      blk.push(makeBoxPart(2.2, 0.12, 0.12, 5.2, topY + 5.2, -1.0, '#374151'));
+      blk.push(makeBoxPart(1.6, 0.12, 0.12, 5.2, topY + 4.4, -1.0, '#374151'));
+
+      pushLocal(staticParts, blk, wx, wy - 2.0, wz, rotY);
+
+      // Warm lit apartment accent windows (glow at dusk/golden hour!)
+      const winGlow = [
+        makeBoxPart(3.2, 1.5, 0.3, -9.0, 6.2, baseD * 0.5 + 0.12, '#ffcf70', 0, 0, 0, 0),
+        makeBoxPart(3.2, 1.5, 0.3,  7.5, 6.2, baseD * 0.5 + 0.12, '#ffd784', 0, 0, 0, 0),
+        makeBoxPart(2.8, 1.5, 0.3,  2.5, 14.5, (baseD - 2.0) * 0.5 - 0.38, '#ffbe66', 0, 0, 0, 0),
+      ];
+      pushLocal(glowParts, winGlow, wx, wy - 2.0, wz, rotY);
+
+      if (withMural) {
+        const muralTex = makeCerakMuralTex();
+        const muralMat = new THREE.MeshStandardMaterial({ map: muralTex, roughness: 0.72 });
+        const mural = new THREE.Mesh(new THREE.PlaneGeometry(16.0, 8.0), muralMat);
+        // Mount flush onto the road-facing concrete face
+        const localPos = new THREE.Vector3(0, 14.3, (baseD - 2.0) * 0.5 - 0.5 + 0.25);
+        localPos.applyAxisAngle(new THREE.Vector3(0, 1, 0), rotY);
+        mural.position.set(wx + localPos.x, wy - 2.0 + localPos.y, wz + localPos.z);
+        mural.rotation.y = rotY;
+        group.add(mural);
+      }
+    };
+
+    const blockPlacements = [
+      { t: 0.22, side: -1, tiers: 3, mural: true  },
+      { t: 0.34, side:  1, tiers: 3, mural: true  },
+      { t: 0.52, side: -1, tiers: 2, mural: false },
+      { t: 0.84, side: -1, tiers: 2, mural: false },
+    ];
+    for (const bp of blockPlacements) {
+      const pt = track.sampleAt(cStart + cLen * bp.t);
+      const off = pt.barrierHalfWidth + 14.5;
+      const wx = pt.x + pt.rightX * bp.side * off;
+      const wz = pt.z + pt.rightZ * bp.side * off;
+      // Rotate so the front +Z face always points directly toward the road!
+      const rotY = Math.atan2(pt.x - wx, pt.z - wz);
+      buildCerakBlock(wx, pt.y, wz, rotY, bp.tiers, bp.mural);
     }
 
-    // Authentic Belgrade Block Basketball Court ("Cerak Teren") beside the road!
-    const court = [
-      makeBoxPart(24, 0.35, 14, 0, 0.2, 0, '#4f6272'),
-      makeBoxPart(22.4, 0.38, 12.4, 0, 0.22, 0, '#3e5263'),
-      makeCylinderPart(0.14, 0.16, 3.6, 6, -10.5, 1.9, 0, '#33363a'),
-      makeBoxPart(0.18, 1.4, 2.2, -10.1, 3.4, 0, '#f4f0e6'),
-      makeBoxPart(0.55, 0.08, 0.55, -9.7, 3.05, 0, '#f97316'),
-      makeCylinderPart(0.14, 0.16, 3.6, 6, 10.5, 1.9, 0, '#33363a'),
-      makeBoxPart(0.18, 1.4, 2.2, 10.1, 3.4, 0, '#f4f0e6'),
-      makeBoxPart(0.55, 0.08, 0.55, 9.7, 3.05, 0, '#f97316'),
+    // 4. Upgraded "CERAK TEREN" Neighborhood Basketball Court right beside the road!
+    {
+      const pt = track.sampleAt(cStart + cLen * 0.72);
+      const side = 1;
+      const off = pt.barrierHalfWidth + 10.6;
+      const wx = pt.x + pt.rightX * side * off;
+      const wz = pt.z + pt.rightZ * side * off;
+      const rotY = pt.yaw + Math.PI * 0.5;
+
+      const courtBase = [
+        // Concrete apron slab
+        makeBoxPart(26.5, 0.55, 15.0, 0, 0.15, 0, '#6e6a62'),
+        // Twin steel basketball poles, white backboards & orange rims
+        makeCylinderPart(0.14, 0.16, 4.0, 6, -11.4, 2.1, 0, '#272b33'),
+        makeBoxPart(0.18, 1.5, 2.3, -10.9, 3.6, 0, '#f4f0e6', 0, 0, 0, 0),
+        makeBoxPart(0.55, 0.09, 0.55, -10.45, 3.2, 0, '#f97316', 0, 0, 0, 0),
+        makeCylinderPart(0.14, 0.16, 4.0, 6,  11.4, 2.1, 0, '#272b33'),
+        makeBoxPart(0.18, 1.5, 2.3,  10.9, 3.6, 0, '#f4f0e6', 0, 0, 0, 0),
+        makeBoxPart(0.55, 0.09, 0.55,  10.45, 3.2, 0, '#f97316', 0, 0, 0, 0),
+        // Perimeter chain-link fence corner posts & top rails
+        makeCylinderPart(0.09, 0.09, 3.4, 5, -12.8, 1.7, -7.1, '#4b5563'),
+        makeCylinderPart(0.09, 0.09, 3.4, 5,  12.8, 1.7, -7.1, '#4b5563'),
+        makeCylinderPart(0.09, 0.09, 3.4, 5, -12.8, 1.7,  7.1, '#4b5563'),
+        makeCylinderPart(0.09, 0.09, 3.4, 5,  12.8, 1.7,  7.1, '#4b5563'),
+        makeBoxPart(25.6, 0.12, 0.12, 0, 3.3,  7.1, '#4b5563'),
+        makeBoxPart(25.6, 0.12, 0.12, 0, 3.3, -7.1, '#4b5563'),
+        // Concrete bleacher steps facing the court
+        makeBoxPart(10.0, 0.55, 1.2, 0, 0.55, -8.4, '#8f887d'),
+        makeBoxPart(10.0, 1.05, 1.2, 0, 0.80, -9.5, '#7e786e'),
+        // Tall court floodlight poles
+        makeCylinderPart(0.16, 0.22, 8.8, 6, -12.4, 4.4, -6.5, '#374151'),
+        makeBoxPart(1.6, 0.4, 0.7, -12.4, 8.8, -6.1, '#1f2937'),
+        makeCylinderPart(0.16, 0.22, 8.8, 6,  12.4, 4.4, -6.5, '#374151'),
+        makeBoxPart(1.6, 0.4, 0.7,  12.4, 8.8, -6.1, '#1f2937'),
+        // Perched raven right on the backboard!
+        ...makePerchedRavenParts(-10.9, 4.35, 0.4, 1.1, 1.25),
+      ];
+      pushLocal(staticParts, courtBase, wx, pt.y - 0.15, wz, rotY);
+
+      const courtGlow = [
+        makeBoxPart(1.3, 0.28, 0.45, -12.4, 8.65, -5.8, '#ffe08a', 0, 0, 0, 0),
+        makeBoxPart(1.3, 0.28, 0.45,  12.4, 8.65, -5.8, '#ffe08a', 0, 0, 0, 0),
+      ];
+      pushLocal(glowParts, courtGlow, wx, pt.y - 0.15, wz, rotY);
+
+      // Painted court surface mesh with crisp 3pt lines & keys
+      const courtTex = makeCourtTex();
+      const courtPlane = new THREE.Mesh(
+        new THREE.PlaneGeometry(24.0, 12.6),
+        new THREE.MeshStandardMaterial({ map: courtTex, roughness: 0.85 })
+      );
+      courtPlane.rotation.x = -Math.PI * 0.5;
+      courtPlane.rotation.z = rotY;
+      courtPlane.position.set(wx, pt.y + 0.30, wz);
+      courtPlane.receiveShadow = true;
+      group.add(courtPlane);
+    }
+
+    // 5. Brutalist Concrete Sidewalk Graffiti Walls ("CERAK", "CC #2", "TEREN")
+    const wallSpecs = [
+      { t: 0.14, side: -1, title: 'CERAK',   sub: 'VINOGRADI · ZONA' },
+      { t: 0.45, side:  1, title: 'CC #2',   sub: 'CRNI CERAK · BLOKOVI' },
+      { t: 0.60, side:  1, title: 'TEREN',   sub: 'CERAK BASKET · 1980' },
     ];
-    pushLocal(staticParts, court, c.x + 8, c.y - 0.8, c.z - 8, 0.05);
+    for (const ws of wallSpecs) {
+      const pt = track.sampleAt(cStart + cLen * ws.t);
+      const off = pt.barrierHalfWidth + 2.25;
+      const wx = pt.x + pt.rightX * ws.side * off;
+      const wz = pt.z + pt.rightZ * ws.side * off;
+      const rotY = Math.atan2(pt.x - wx, pt.z - wz);
+
+      const wallParts = [
+        makeBoxPart(9.0, 3.3, 0.65, 0, 1.65, 0, '#948d82'),
+        makeBoxPart(9.4, 0.32, 0.9, 0, 3.35, 0, '#78726a'),
+        ...makePerchedRavenParts(2.2, 3.52, 0, 0.25, 1.25),
+      ];
+      pushLocal(staticParts, wallParts, wx, pt.y - 0.1, wz, rotY);
+
+      const gTex = makeGraffitiWallTex(ws.title, ws.sub);
+      const gMesh = new THREE.Mesh(
+        new THREE.PlaneGeometry(8.6, 3.0),
+        new THREE.MeshStandardMaterial({ map: gTex, roughness: 0.78 })
+      );
+      const fwd = new THREE.Vector3(0, 1.65, 0.36).applyAxisAngle(new THREE.Vector3(0, 1, 0), rotY);
+      gMesh.position.set(wx + fwd.x, pt.y - 0.1 + fwd.y, wz + fwd.z);
+      gMesh.rotation.y = rotY;
+      group.add(gMesh);
+    }
+
+    // 6. FLOCK OF 20 ANIMATED FLYING RAVENS ("GAVRANI") circling & swooping across Cerak!
+    const totalRavens = 20;
+    for (let i = 0; i < totalRavens; i++) {
+      const isSwooper = i < 6; // Low dramatic swoopers crossing right over the road/archway!
+      const u = (i * 0.6180339) % 1; // Golden-ratio spacing for natural non-clumped spread
+      const centerPt = track.sampleAt(cStart - 12 + (cLen + 28) * u);
+
+      const scale = isSwooper ? 1.15 + (i % 3) * 0.2 : 0.95 + (i % 4) * 0.18;
+      const bird = createFlyingRaven(scale);
+
+      const rx = isSwooper ? 18 + (i % 3) * 8 : 26 + (i % 5) * 9;
+      const rz = isSwooper ? 14 + (i % 2) * 7 : 22 + (i % 4) * 8;
+      const alt = isSwooper ? 8.2 + (i % 3) * 2.2 : 16.0 + (i % 5) * 4.2;
+      const speed = (isSwooper ? 0.56 : 0.30 + (i % 4) * 0.065) * (i % 2 === 0 ? 1 : -1);
+      const phase = (i * 1.73) % (Math.PI * 2);
+      const flapFreq = isSwooper ? 6.8 + (i % 3) * 0.9 : 5.4 + (i % 4) * 0.7;
+
+      cerakRavens.push({
+        ...bird,
+        cx: centerPt.x + (i % 2 === 0 ? 4 : -6),
+        cy: centerPt.y + alt,
+        cz: centerPt.z + ((i % 3) - 1) * 8,
+        rx,
+        rz,
+        speed,
+        phase,
+        flapFreq,
+        bobAmp: isSwooper ? 1.1 : 1.7,
+        glideOffset: i * 0.9,
+      });
+    }
   }
 
   // ========================================================================
@@ -436,6 +941,31 @@ export function buildBelgradeLandmarks(track) {
           : 0.58 + 0.42 * Math.sin(timeSec * 3.1 + j.phase);
         j.mesh.scale.set(0.85 + wave * 0.25, wave, 0.85 + wave * 0.25);
         j.mesh.position.y = j.baseY + (j.maxH * wave) * 0.5;
+      }
+
+      // Animate Cerak flock of flying ravens (flap-and-glide elliptical orbits)!
+      for (const r of cerakRavens) {
+        const ang = r.phase + timeSec * r.speed;
+        const x = r.cx + Math.cos(ang) * r.rx;
+        const z = r.cz + Math.sin(ang) * r.rz;
+        const y = r.cy + Math.sin(timeSec * 0.9 + r.phase) * r.bobAmp;
+
+        // Tangent heading along ellipse
+        const vx = -Math.sin(ang) * r.rx * r.speed;
+        const vz =  Math.cos(ang) * r.rz * r.speed;
+        r.root.position.set(x, y, z);
+        r.root.rotation.y = Math.atan2(vx, vz);
+
+        // Realistic flap-and-glide rhythm (power wingbeats mixed with brief thermal glides)
+        const glideCycle = Math.sin(timeSec * 0.65 + r.glideOffset);
+        const flapAmp = glideCycle > 0.35 ? 0.14 : 0.72;
+        const flap = Math.sin(timeSec * r.flapFreq + r.phase) * flapAmp + 0.12;
+        const bank = (r.speed > 0 ? -0.26 : 0.26) + Math.sin(timeSec * 0.8 + r.glideOffset) * 0.08;
+
+        r.leftWing.rotation.z = -flap;
+        r.rightWing.rotation.z = flap;
+        r.root.rotation.z = bank;
+        r.root.rotation.x = Math.cos(timeSec * 0.9 + r.phase) * -0.07;
       }
     },
   };

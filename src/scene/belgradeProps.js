@@ -48,6 +48,8 @@ export function buildBelgradeProps(track, options = {}) {
   const isClearForBuilding = (wx, wz, radius) => {
     // Keep Kosutnjak forest park free of apartment buildings (pure wooded off-road rally!)
     if (wz > 500 && wx < -190) return false;
+    // Keep Cerak Vinogradi hero corridor clear for dedicated stepped blocks, court & archways
+    if (wx > -225 && wx < 5 && wz > 635 && wz < 805) return false;
     // Keep away from Sava River water channel
     const southBend = Math.max(0, wz - 420) * 0.48;
     const riverCenter = -370 - southBend + Math.sin(wz * 0.0035) * 30;
@@ -67,7 +69,7 @@ export function buildBelgradeProps(track, options = {}) {
   // Place Belgrade street-lining facades along the Old Town / Terazije / Nemanjina / Savamala / Kaldrma!
   for (let i = 0; i < N; i += 14) {
     const pt = samples[i];
-    if (pt.surface === 'bridge' || pt.surface === 'dirt') continue;
+    if (pt.surface === 'bridge' || pt.surface === 'dirt' || pt.isCerak) continue;
     // Keep Kalemegdan north side open park & Usce river park open!
     const isUsce = pt.x < -450;
     const isKalemegdan = pt.z < -310 && pt.x > -170;
