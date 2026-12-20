@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover, user-scalable=no" />
   <title>YUGO RUN: BEOGRAD — Stylized WebGPU Street Rally</title>
   <link rel="icon" type="image/svg+xml" href="./assets/icon.svg" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -253,16 +253,16 @@
       </div>
     </div>
 
-    <!-- Mobile Touch Controls (shown only on coarse pointer / touch) -->
+    <!-- Mobile Touch Controls (shown on touch devices) -->
     <div id="touchControls" class="touch-controls">
       <div class="touch-left">
-        <button id="touchLeft" class="touch-btn" type="button">◀</button>
-        <button id="touchRight" class="touch-btn" type="button">▶</button>
+        <button id="touchLeft" class="touch-btn touch-steer" type="button" aria-label="Steer Left">◀</button>
+        <button id="touchRight" class="touch-btn touch-steer" type="button" aria-label="Steer Right">▶</button>
       </div>
       <div class="touch-right">
-        <button id="touchHandbrake" class="touch-btn touch-hb" type="button">DRIFT</button>
-        <button id="touchBrake" class="touch-btn touch-brk" type="button">BRK</button>
-        <button id="touchGas" class="touch-btn touch-gas" type="button">GAS</button>
+        <button id="touchHandbrake" class="touch-btn touch-hb" type="button" aria-label="Drift">DRIFT</button>
+        <button id="touchBrake" class="touch-btn touch-brk" type="button" aria-label="Brake">BRK</button>
+        <button id="touchGas" class="touch-btn touch-gas" type="button" aria-label="Gas">GAS</button>
       </div>
     </div>
   </section>

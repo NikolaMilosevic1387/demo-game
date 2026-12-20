@@ -91,6 +91,7 @@ export function createYugoRadio() {
   let analyser = null;
   let freqData = null;
   let noiseBuf = null;
+  let crackleGain = null;
   let unlocked = false;
 
   let enabled = true;
@@ -118,6 +119,7 @@ export function createYugoRadio() {
   let rollingBass = 0.25;
   let beatPulse = 0;
   let bassEnergy = 0;
+  let bassFlux = 0;
   let beatCount = 0;
   let lastBeatMs = 0;
   const eqBars = [0.2, 0.2, 0.2, 0.2];
@@ -259,6 +261,86 @@ export function createYugoRadio() {
     }
   }
 
+  function makeVintageRadioCurve(drive = 1.65, samples = 1024) {
+    const curve = new Float32Array(samples);
+    const norm = Math.tanh(drive) || 1;
+    for (let i = 0; i < samples; i++) {
+      const x = (i * 2) / (samples - 1) - 1;
+      // Subtle asymmetric warm transistor/paper-cone saturation
+      curve[i] = Math.tanh(x * drive + 0.08 * x * x) / norm;
+    }
+    return curve;
+  }
+
+  /**
+   * Builds a 4-second seamless buffer of authentic 1980s Yugo FM radio hiss + sparse crackles & pops!
+   */
+  function createRadioCrackleBuffer(audioCtx) {
+    const seconds = 4.0;
+    const len = Math.floor(audioCtx.sampleRate * seconds);
+    const buf = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
+    const data = buf.getChannelData(0);
+
+    // 1. Soft continuous analog FM tuner hiss bed (filtered slightly warm)
+    let lpState = 0;
+    for (let i = 0; i < len; i++) {
+      const white = Math.random() * 2 - 1;
+      lpState = lpState * 0.55 + white * 0.45;
+      data[i] = lpState * 0.045;
+    }
+
+    // 2. Organic sparse crackles, static ticks & tiny loose-antenna bursts
+    const tickCount = 115;
+    for (let k = 0; k < tickCount; k++) {
+      const pos = Math.floor(Math.random() * (len - 40));
+      const amp = (0.14 + Math.random() * 0.46) * (Math.random() > 0.5 ? 1 : -1);
+      const decayLen = 2 + Math.floor(Math.random() * 14);
+      for (let j = 0; j < decayLen && pos + j < len; j++) {
+        const env = Math.exp(-j / (decayLen * 0.32));
+        data[pos + j] += amp * env * (0.6 + Math.random() * 0.4);
+      }
+      // Occasional tiny double-crackle cluster (classic dusty volume knob / FM interference)
+      if (Math.random() < 0.28) {
+        const pos2 = pos + 18 + Math.floor(Math.random() * 55);
+        if (pos2 + 6 < len) {
+          for (let j = 0; j < 6; j++) {
+            data[pos2 + j] += amp * 0.55 * Math.exp(-j * 0.45);
+          }
+        }
+      }
+    }
+
+    return buf;
+  }
+
+  /**
+   * Short analog FM tuning static burst ("kshh-krk!") when changing stations or hitting a pothole!
+   */
+  function playTuningStatic(dur = 0.24, level = 0.22) {
+    if (!unlocked || !enabled || !ctx || !noiseBuf || !masterRadioGain) return;
+    const now = ctx.currentTime;
+    const src = ctx.createBufferSource();
+    src.buffer = noiseBuf;
+    src.loop = true;
+
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(1600 + Math.random() * 900, now);
+    bp.frequency.exponentialRampToValueAtTime(3400, now + dur * 0.6);
+    bp.Q.value = 1.2;
+
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(level, now + 0.025);
+    g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+    src.connect(bp);
+    bp.connect(g);
+    g.connect(masterRadioGain);
+    src.start(now);
+    src.stop(now + dur + 0.02);
+  }
+
   function unlock() {
     if (unlocked) {
       if (ctx && ctx.state === 'suspended') ctx.resume();
@@ -277,8 +359,53 @@ export function createYugoRadio() {
 
     masterRadioGain = ctx.createGain();
     masterRadioGain.gain.value = enabled ? 0.62 : 0.0;
-    analyser.connect(masterRadioGain);
+
+    // ---- Vintage 1980s Yugo 45 Dashboard FM Radio Filter Chain (Ei Niš / Iskra vibe!) ----
+    // Kept AFTER analyser so full deep bass still drives the Yugo bounce & HUD EQ!
+    const radioHP = ctx.createBiquadFilter();
+    radioHP.type = 'highpass';
+    radioHP.frequency.value = 215;
+    radioHP.Q.value = 0.78;
+
+    const radioMid = ctx.createBiquadFilter();
+    radioMid.type = 'peaking';
+    radioMid.frequency.value = 1380;
+    radioMid.Q.value = 1.05;
+    radioMid.gain.value = 4.2;
+
+    const radioLP = ctx.createBiquadFilter();
+    radioLP.type = 'lowpass';
+    radioLP.frequency.value = 4500;
+    radioLP.Q.value = 0.92;
+
+    const radioSat = ctx.createWaveShaper();
+    radioSat.curve = makeVintageRadioCurve(1.62);
+    radioSat.oversample = '2x';
+
+    analyser.connect(radioHP);
+    radioHP.connect(radioMid);
+    radioMid.connect(radioLP);
+    radioLP.connect(radioSat);
+    radioSat.connect(masterRadioGain);
     masterRadioGain.connect(ctx.destination);
+
+    // ---- Continuous Old-Radio Crackle & FM Tuner Hiss Layer ----
+    const crackleSrc = ctx.createBufferSource();
+    crackleSrc.buffer = createRadioCrackleBuffer(ctx);
+    crackleSrc.loop = true;
+
+    const crackleBP = ctx.createBiquadFilter();
+    crackleBP.type = 'bandpass';
+    crackleBP.frequency.value = 2650;
+    crackleBP.Q.value = 0.85;
+
+    crackleGain = ctx.createGain();
+    crackleGain.gain.value = 0.24;
+
+    crackleSrc.connect(crackleBP);
+    crackleBP.connect(crackleGain);
+    crackleGain.connect(masterRadioGain);
+    crackleSrc.start();
 
     sfxGain = ctx.createGain();
     sfxGain.gain.value = sfxEnabled ? 0.38 : 0.0;
@@ -390,6 +517,9 @@ export function createYugoRadio() {
     ng.connect(sfxGain);
     src.start(now);
     src.stop(now + 0.12);
+
+    // Loose Yugo dashboard radio wiring crackles briefly on pothole jolt!
+    playTuningStatic(0.18, 0.28);
   }
 
   return {
@@ -460,6 +590,7 @@ export function createYugoRadio() {
           manualPressCount = 0;
         }
       }
+      if (enabled) playTuningStatic(0.24, 0.22);
       applyCrossfade(0.3);
       return this.getStationInfo();
     },
@@ -473,6 +604,7 @@ export function createYugoRadio() {
         if (next === 'cerak') {
           loadCerakTrack(cerakBag.next(), true);
         }
+        if (enabled) playTuningStatic(0.28, 0.24);
         applyCrossfade(0.42);
         return true;
       }
@@ -523,11 +655,12 @@ export function createYugoRadio() {
           eqBars[2] = clamp(b2 * 1.36, 0.14, 1.0);
           eqBars[3] = clamp(b3 * 1.68, 0.14, 1.0);
 
-          rollingBass = rollingBass * 0.91 + b0 * 0.09;
-          const flux = Math.max(0, b0 - rollingBass * 1.05);
+          const rollAlpha = 1 - Math.exp(-Math.min(dt, 0.05) * 5.5);
+          rollingBass += (b0 - rollingBass) * rollAlpha;
+          const flux = Math.max(0, b0 - rollingBass * 1.03);
           const nowMs = performance.now();
 
-          if (flux > 0.04 && b0 > 0.32 && nowMs - lastBeatMs > 220) {
+          if (flux > 0.032 && b0 > 0.26 && nowMs - lastBeatMs > 210) {
             lastBeatMs = nowMs;
             beatCount++;
             beatPulse = 1.0;
@@ -535,22 +668,28 @@ export function createYugoRadio() {
             beatPulse *= Math.exp(-dt * 9.0);
           }
 
+          const targetFlux = clamp(flux * (isCerak ? 6.2 : 5.0), 0, 1.0);
+          bassFlux += (targetFlux - bassFlux) * clamp(dt * 22, 0, 1);
+
           const targetBass = clamp((b0 * 0.68 + flux * 4.0) * (isCerak ? 1.38 : 1.08), 0, 1.48);
           bassEnergy += (targetBass - bassEnergy) * clamp(dt * 18, 0, 1);
         } else {
           beatPulse *= Math.exp(-dt * 6.0);
           bassEnergy *= Math.exp(-dt * 6.0);
+          bassFlux *= Math.exp(-dt * 8.0);
           for (let i = 0; i < 4; i++) eqBars[i] = 0.18 + Math.sin(performance.now() * 0.006 + i) * 0.08;
         }
       } else {
         beatPulse = 0;
         bassEnergy = 0;
+        bassFlux = 0;
         for (let i = 0; i < 4; i++) eqBars[i] = 0.14;
       }
 
       return {
         beatPulse: enabled ? clamp(beatPulse, 0, 1) : 0,
         bassEnergy: enabled ? clamp(bassEnergy, 0, 1.48) : 0,
+        bassFlux: enabled ? clamp(bassFlux, 0, 1) : 0,
         beatCount,
         isCerak,
         enabled,
@@ -568,15 +707,15 @@ export function createYugoRadio() {
     duckForShout(durationSec = 1.6, strength = 1.0) {
       if (!unlocked || !enabled || !ctx || !masterRadioGain) return;
       const now = ctx.currentTime;
-      const duckGain = clamp(0.62 * (1 - 0.36 * clamp(strength, 0.25, 1.0)), 0.34, 0.62);
+      const duckGain = clamp(0.62 * (1 - 0.18 * clamp(strength, 0.2, 1.0)), 0.48, 0.62);
       masterRadioGain.gain.cancelScheduledValues(now);
-      masterRadioGain.gain.setTargetAtTime(duckGain, now, 0.05);
+      masterRadioGain.gain.setTargetAtTime(duckGain, now, 0.08);
       clearTimeout(duckRestoreTimer);
       duckRestoreTimer = setTimeout(() => {
         if (ctx && masterRadioGain && enabled) {
-          masterRadioGain.gain.setTargetAtTime(0.62, ctx.currentTime, 0.22);
+          masterRadioGain.gain.setTargetAtTime(0.62, ctx.currentTime, 0.25);
         }
-      }, Math.max(400, Math.round(durationSec * 900)));
+      }, Math.max(350, Math.round(durationSec * 800)));
     },
   };
 }

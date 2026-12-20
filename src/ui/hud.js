@@ -466,19 +466,26 @@ export function createHUD(track, callbacks) {
           div.classList.add('hidden');
           continue;
         }
-        const yOff = b.kind === 'bus' ? 3.5 : b.kind === 'taxi' ? 2.55 : 2.3;
+        const yOff = b.kind === 'tram' ? 4.1 : b.kind === 'bus' ? 3.5 : b.kind === 'taxi' ? 2.55 : 2.3;
         const pt = projectToScreen(b.vehicle.x, b.vehicle.y + yOff, b.vehicle.z);
         if (!pt || pt.x < -120 || pt.x > window.innerWidth + 120 || pt.y < -80 || pt.y > window.innerHeight + 80) {
           div.classList.add('hidden');
           continue;
         }
-        const prefix = b.kind === 'taxi' ? (b.vehicle.hornFlashTimer > 0.1 ? '📢 ' : '🗯️ ') : '';
+        const prefix =
+          b.kind === 'taxi'
+            ? (b.vehicle.hornFlashTimer > 0.1 ? '📢 ' : '🗯️ ')
+            : b.kind === 'tram'
+            ? '🚋 '
+            : '';
         div.textContent = prefix + b.text;
         const kindCls =
           b.kind === 'wolt'
             ? ' wolt'
             : b.kind === 'glovo'
             ? ' glovo'
+            : b.kind === 'tram'
+            ? ' tram'
             : b.kind === 'bus'
             ? ' bus'
             : b.kind === 'taxi'
@@ -582,12 +589,16 @@ export function createHUD(track, callbacks) {
 
       domWrongWay.classList.toggle('hidden', !state.wrongWay);
 
-      // Throttle 2D radar canvases to ~30 Hz (imperceptible on radars, halves 2D CPU work!)
+      // Throttle 2D radar canvases to ~30 Hz (and skip drawing when hidden on compact mobile screens!)
       if ((hudTick & 1) === 0) {
         const pct = clamp(Math.round((state.totalProgress / track.totalLength) * 100), 0, 100);
         domProgPct.textContent = `${pct}%`;
-        drawTrackAheadRadar(state);
-        drawHudMiniMap(state, ghostPose);
+        if (radarCanvas.offsetParent !== null) {
+          drawTrackAheadRadar(state);
+        }
+        if (miniCanvas.offsetParent !== null) {
+          drawHudMiniMap(state, ghostPose);
+        }
       }
     },
   };

@@ -251,8 +251,8 @@ export function buildBelgradeLandmarks(track) {
   {
     const p = lm.adaBridgePos;
     const parts = [
-      // Bridge deck spanning east-west across the southern Sava
-      makeBoxPart(380, 3.2, 18, 0, 18, 0, '#d8d5ce'),
+      // Bridge deck spanning east-west across the southern Sava (strictly clear of Košutnjak!)
+      makeBoxPart(310, 3.2, 18, 0, 18, 0, '#d8d5ce'),
       // Iconic 200m sleek conical white pylon!
       makeConePart(7.5, 145, 8, -28, 72.5, 0, '#f2efe8'),
       makeCylinderPart(0.8, 1.4, 24, 6, -28, 152, 0, '#d8dde2'),

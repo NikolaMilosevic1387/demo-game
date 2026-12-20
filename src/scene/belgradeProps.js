@@ -58,6 +58,8 @@ export function buildBelgradeProps(track) {
     // Keep strictly outside road + sidewalk + rally barrier everywhere on the entire loop!
     const proj = track.projectPoint(wx, wz, null);
     if (proj.dist < proj.barrierHalfWidth + radius + 5.0) return false;
+    // Keep tram side-street turnouts completely clear of buildings!
+    if (track.isNearTramJunction?.(wx, wz, radius + 1.5)) return false;
     return true;
   };
 
@@ -218,6 +220,7 @@ export function buildBelgradeProps(track) {
       const tz = pt.z + pt.rightZ * side * off;
       const proj = track.projectPoint(tx, tz, pt.s);
       if (proj.dist < proj.barrierHalfWidth + 1.7) continue;
+      if (track.isNearTramJunction?.(tx, tz, 2.0)) continue;
       const ty = track.getTerrainHeight(tx, tz);
       if (ty < 2.2) continue;
 
@@ -246,6 +249,7 @@ export function buildBelgradeProps(track) {
     }
     const proj = track.projectPoint(tx, tz, null);
     if (proj.dist < proj.barrierHalfWidth + 4.5) continue;
+    if (track.isNearTramJunction?.(tx, tz, 2.5)) continue;
     const ty = track.getTerrainHeight(tx, tz);
     if (ty < 3.5) continue;
     const s = 1.0 + rng() * 1.0;
@@ -307,11 +311,14 @@ export function buildBelgradeProps(track) {
   const kioskMatrices = [];
   for (let k = 0; k < kioskSpots.length; k++) {
     const pt = track.sampleAt(kioskSpots[k] % track.totalLength);
-    if (pt.surface === 'bridge') continue;
+    if (pt.surface === 'bridge' || pt.surface === 'dirt') continue;
     const side = k % 2 === 0 ? 1 : -1;
     const off = pt.barrierHalfWidth + 2.5;
     const kx = pt.x + pt.rightX * side * off;
     const kz = pt.z + pt.rightZ * side * off;
+    const proj = track.projectPoint(kx, kz, null);
+    if (proj.dist < proj.barrierHalfWidth + 1.8) continue;
+    if (track.isNearTramJunction?.(kx, kz, 2.5)) continue;
     dummy.position.set(kx, pt.y + 0.15, kz);
     dummy.rotation.set(0, pt.yaw + (side > 0 ? -Math.PI * 0.5 : Math.PI * 0.5), 0);
     dummy.scale.set(1, 1, 1);
@@ -337,11 +344,16 @@ export function buildBelgradeProps(track) {
   const umbColors = [new THREE.Color('#e6332a'), new THREE.Color('#f4efe6'), new THREE.Color('#2a7ea6'), new THREE.Color('#f5c518')];
   for (let i = 0; i < N; i += 22) {
     const pt = samples[i];
-    if (pt.surface === 'bridge') continue;
+    if (pt.surface === 'bridge' || pt.surface === 'dirt') continue;
     if (rng() > 0.45) continue;
     const side = rng() > 0.5 ? 1 : -1;
     const off = pt.barrierHalfWidth + 2.3;
-    dummy.position.set(pt.x + pt.rightX * side * off, pt.y + 0.18, pt.z + pt.rightZ * side * off);
+    const ux = pt.x + pt.rightX * side * off;
+    const uz = pt.z + pt.rightZ * side * off;
+    const proj = track.projectPoint(ux, uz, null);
+    if (proj.dist < proj.barrierHalfWidth + 1.7) continue;
+    if (track.isNearTramJunction?.(ux, uz, 2.0)) continue;
+    dummy.position.set(ux, pt.y + pt.curbHeight, uz);
     dummy.rotation.set(0, rng() * Math.PI, 0);
     dummy.scale.set(1, 1, 1);
     dummy.updateMatrix();
@@ -366,16 +378,17 @@ export function buildBelgradeProps(track) {
   // ========================================================================
   const lampPoleMatrices = [];
   const lampBulbMatrices = [];
-  for (let i = 0; i < N; i += 14) {
+  for (let i = 0; i < N; i += 16) {
     const pt = samples[i];
-    const side = (Math.floor(i / 14) % 2 === 0) ? 1 : -1;
+    const side = (Math.floor(i / 16) % 2 === 0) ? 1 : -1;
     const off = pt.barrierHalfWidth + 0.55;
     const lx = pt.x + pt.rightX * side * off;
     const lz = pt.z + pt.rightZ * side * off;
+    if (track.isNearTramJunction?.(lx, lz, 1.5)) continue;
     // Local +X rotated by pt.yaw is (-rightX, -rightZ) = inward from side=+1
     const yaw = pt.yaw + (side > 0 ? 0 : Math.PI);
 
-    dummy.position.set(lx, pt.y + 0.2, lz);
+    dummy.position.set(lx, pt.y + pt.curbHeight, lz);
     dummy.rotation.set(0, yaw, 0);
     dummy.scale.set(1, 1, 1);
     dummy.updateMatrix();
@@ -446,8 +459,11 @@ export function buildBelgradeProps(track) {
     return m;
   };
 
-  // Find the Nemanjina tram section s-range (strictly before Cerak!)
-  const tramRange = { sStart: track.totalLength * 0.345, sEnd: track.totalLength * 0.415 };
+  // Exact Nemanjina tram section s-range (strictly between Slavija and Cerak — NEVER Košutnjak!)
+  const tramRange = {
+    sStart: track.nemanjinaRange.start + 10,
+    sEnd: Math.max(track.nemanjinaRange.start + 60, track.nemanjinaRange.end - 10),
+  };
   const trams = [
     { mesh: buildTram('#e6332a'), t: 0.1 + Math.random() * 0.35, dir: Math.random() > 0.5 ? 1 : -1, speed: 0.038 + Math.random() * 0.02 },
     { mesh: buildTram('#f5c518'), t: 0.55 + Math.random() * 0.35, dir: Math.random() > 0.5 ? 1 : -1, speed: 0.036 + Math.random() * 0.02 },

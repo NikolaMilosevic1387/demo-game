@@ -15,7 +15,7 @@ import { createYugoRadio } from './audio/yugoRadio.js';
 import { createDopplerTrafficAudio } from './audio/dopplerTrafficAudio.js';
 import { createGhostManager } from './ui/ghost.js';
 import { createHUD } from './ui/hud.js';
-import { clamp } from './utils/geo.js';
+import { clamp, lerp, wrapAngle } from './utils/geo.js';
 
 async function boot() {
   const canvas = document.getElementById('gameCanvas');
@@ -26,6 +26,9 @@ async function boot() {
 
   // 2. Renderer (Three.js r187 WebGPURenderer + automatic WebGL2 fallback + TSL Ink Outline Pipeline!)
   const gfx = await createGameRenderer(canvas, scene, camera);
+  if (gfx.isMobile) {
+    document.body.classList.add('is-mobile');
+  }
 
   // 3. Belgrade Full-Lap Track (~3.3 km closed street circuit)
   const track = createBelgradeTrack();
@@ -33,7 +36,7 @@ async function boot() {
   scene.add(trackScene.group);
 
   // 4. Sky, Clouds, Golden-Hour Lighting & Car-Tracking Shadows
-  const sky = createSkyAndLighting(scene, trackScene.waterMesh);
+  const sky = createSkyAndLighting(scene, trackScene.waterMesh, { isMobile: gfx.isMobile });
 
   // 5. Belgrade Iconic Landmarks, Instanced Props, Animated GSP Trams, Slavija Jam, Taxis, Buses, Couriers & Potholes!
   const landmarks = buildBelgradeLandmarks(track);
@@ -65,6 +68,7 @@ async function boot() {
     onTaxiYell: (vehicle, shoutEntry, opts) => dopplerAudio.playTaxiYell(vehicle, shoutEntry, opts),
     onFlybyWhoosh: (vehicle, intensity) => dopplerAudio.playFlybyWhoosh(vehicle, intensity),
     onBusNear: (vehicle) => dopplerAudio.playBusHorn(vehicle),
+    onTramNear: (vehicle) => dopplerAudio.playTramBell(vehicle),
     onCourierDart: (vehicle, brand, txt) => {
       dopplerAudio.playScooterHorn(vehicle);
       hud.showLandmarkToast(brand === 'wolt' ? 'WOLT DOSTAVA 🛵' : 'GLOVO DOSTAVA 🛵', txt, 1900);
@@ -74,8 +78,9 @@ async function boot() {
       hud.showLandmarkToast('RUPA NA PUTU!', msg || 'ODOŠE AMORTIZERI!', 1300);
     },
     onVehicleBump: (kind, vehicle) => {
-      audio.playImpact(kind === 'bus' ? 0.9 : 0.6);
+      audio.playImpact(kind === 'tram' ? 1.0 : kind === 'bus' ? 0.9 : 0.6);
       if (kind === 'bus' && vehicle) dopplerAudio.playBusHorn(vehicle);
+      if (kind === 'tram' && vehicle) dopplerAudio.playTramBell(vehicle);
     },
   });
   scene.add(traffic.group);
@@ -128,6 +133,7 @@ async function boot() {
     }
     runCount++;
     physics.resetToStart();
+    syncPrevPose();
     traffic.reset();
     props.reset?.();
     vfx.reset();
@@ -256,11 +262,12 @@ async function boot() {
       physics.state.vz = 0;
       physics.state.s = pt.s;
       physics.state.prevS = pt.s;
+      syncPrevPose();
       camRig.snapToCar(physics.state);
     },
   };
 
-  // 11. Main 60Hz Fixed-Step Simulation + High-Refresh Render Loop
+  // 11. Main 60Hz Fixed-Step Simulation + Interpolated High-Refresh Render Loop
   const FIXED_DT = 1 / 60;
   let accum = 0;
   let lastNow = performance.now();
@@ -268,6 +275,22 @@ async function boot() {
   let fpsFrames = 0;
   let fpsAccum = 0;
   let displayFps = 60;
+
+  // Previous physics pose for silky-smooth sub-step render interpolation (eliminates high-Hz car judder!)
+  const prevPose = {
+    x: physics.state.x,
+    y: physics.state.y,
+    z: physics.state.z,
+    yaw: physics.state.yaw,
+  };
+  const syncPrevPose = () => {
+    prevPose.x = physics.state.x;
+    prevPose.y = physics.state.y;
+    prevPose.z = physics.state.z;
+    prevPose.yaw = physics.state.yaw;
+    accum = 0;
+  };
+  const renderState = Object.create(physics.state);
 
   const frame = (now) => {
     requestAnimationFrame(frame);
@@ -317,10 +340,14 @@ async function boot() {
       }
     }
 
-    // Fixed 60 Hz physics accumulation
+    // Fixed 60 Hz physics accumulation with previous-pose capture for smooth render interpolation
     accum += dt;
     while (accum >= FIXED_DT) {
       accum -= FIXED_DT;
+      prevPose.x = physics.state.x;
+      prevPose.y = physics.state.y;
+      prevPose.z = physics.state.z;
+      prevPose.yaw = physics.state.yaw;
       if (phase === 'race' || phase === 'countdown') {
         physics.stepFixed(ctrl, FIXED_DT, phase === 'race');
         if (phase === 'race') {
@@ -333,6 +360,15 @@ async function boot() {
     }
 
     const st = physics.state;
+    const interpAlpha = (phase === 'race' || phase === 'finish') ? clamp(accum / FIXED_DT, 0, 1) : 1;
+    const renderX = lerp(prevPose.x, st.x, interpAlpha);
+    const renderY = lerp(prevPose.y, st.y, interpAlpha);
+    const renderZ = lerp(prevPose.z, st.z, interpAlpha);
+    const renderYaw = wrapAngle(prevPose.yaw + wrapAngle(st.yaw - prevPose.yaw) * interpAlpha);
+    renderState.x = renderX;
+    renderState.y = renderY;
+    renderState.z = renderZ;
+    renderState.yaw = renderYaw;
 
     // Auto-switch live Serbian Narodnjaci <-> Shuffled REAL Crni Cerak across Cerak & Košutnjak!
     const inCerakZone = st.s >= track.cerakRange.start && st.s <= track.kosutnjakRange.end;
@@ -351,11 +387,11 @@ async function boot() {
     // Update Belgrade traffic (Slavija jam, heckling taxis, GSP buses, darting Wolt/Glovo, potholes!)
     traffic.update(st, dt, elapsed, phase === 'race');
 
-    // Sync hero Yugo 45 transform, music beat bounce & VFX
-    yugo.root.position.set(st.x, st.y, st.z);
-    yugo.root.rotation.y = st.yaw;
+    // Sync hero Yugo 45 transform (interpolated!), music beat bounce & VFX
+    yugo.root.position.set(renderX, renderY, renderZ);
+    yugo.root.rotation.y = renderYaw;
     yugo.updateVisuals(st, dt, elapsed, beatState);
-    vfx.update(st, dt);
+    vfx.update(renderState, dt);
 
     // Sync translucent Ghost Yugo if racing with a saved PB
     let ghostPose = null;
@@ -375,26 +411,26 @@ async function boot() {
     // Update world animations (Slavija musical fountain, GSP trams, sky clouds, car-tracking sun)
     landmarks.update(elapsed);
     props.update(dt);
-    sky.update(st.x, st.y, st.z, dt);
+    sky.update(renderX, renderY, renderZ, dt);
     if (customDebugCam) {
-      const a = st.yaw + customDebugCam.angOffset;
+      const a = renderYaw + customDebugCam.angOffset;
       camera.position.set(
-        st.x + Math.sin(a) * customDebugCam.dist,
-        st.y + customDebugCam.height,
-        st.z + Math.cos(a) * customDebugCam.dist
+        renderX + Math.sin(a) * customDebugCam.dist,
+        renderY + customDebugCam.height,
+        renderZ + Math.cos(a) * customDebugCam.dist
       );
-      camera.lookAt(st.x, st.y + 0.78, st.z);
+      camera.lookAt(renderX, renderY + 0.78, renderZ);
       camera.fov = 38;
       camera.updateProjectionMatrix();
     } else {
-      camRig.update(st, phase, dt, elapsed);
+      camRig.update(renderState, phase, dt, elapsed);
     }
     audio.update(st, phase === 'race' || phase === 'countdown');
-    dopplerAudio.update(camera, st, dt);
+    dopplerAudio.update(camera, renderState, dt);
 
     // Floating RallyRun-style ♪ ♫ music notes popping out of the Yugo roof on strong beats!
-    if (stationInfo.enabled && beatState.beatPulse > 0.86) {
-      const carScr = projectToScreen(st.x, st.y + 1.65, st.z);
+    if (stationInfo.enabled && beatState.beatPulse > 0.86 && (!gfx.isMobile || displayFps >= 45)) {
+      const carScr = projectToScreen(renderX, renderY + 1.65, renderZ);
       if (carScr) {
         hud.spawnBeatNote(carScr.x, carScr.y, beatState.isCerak, beatState.beatCount);
       }

@@ -98,10 +98,10 @@ function createRoadTexture(surfaceType) {
     ctx.fillRect(size * 0.5 - 10, 0, 6, size);
     ctx.fillRect(size * 0.5 + 4, 0, 6, size);
 
-    // Crisp white edges
+    // Crisp white edges (pixel-aligned with asphalt & tram edge markings!)
     ctx.fillStyle = '#eceae4';
-    ctx.fillRect(18, 0, 10, size);
-    ctx.fillRect(size - 28, 0, 10, size);
+    ctx.fillRect(16, 0, 10, size);
+    ctx.fillRect(size - 26, 0, 10, size);
   } else {
     // Belgrade City Asphalt (clean matte warm slate-grey like RallyRun for crisp contrast!)
     ctx.fillStyle = '#5c5a57';
@@ -243,41 +243,79 @@ export function buildBelgradeTrackScene(track) {
   const bridgeStructGeoms = [];
   const skirtGeoms = [];
 
-  // Build quad strips for each segment i -> i+1
-  const stride = 2; // 640 smooth quads (~5.2m each)
+  // Helper: check if a point on the right-hand boulevard falls inside a tram side-street throat
+  const tramJunctions = track.tramJunctions || [];
+  const isInTramThroat = (wx, wz, pad = 2.0) => {
+    for (let j = 0; j < tramJunctions.length; j++) {
+      const jc = tramJunctions[j];
+      const clearR = jc.sideStreetHalfWidth + pad;
+      const clearR2 = clearR * clearR;
+      const endK = Math.min(jc.pts.length, 16);
+      for (let k = 2; k < endK; k++) {
+        const p = jc.pts[k];
+        const dx = wx - p.x;
+        const dz = wz - p.z;
+        if (dx * dx + dz * dz < clearR2) return true;
+      }
+    }
+    return false;
+  };
+
+  // Build smooth quad strips for EVERY spline segment (stride = 1, ~3m each)
+  // and 4 lateral strips across the road width so the centerline (u = 0.5) is
+  // pinned directly to the spline with zero diagonal UV zig-zagging on hairpins!
+  const vScale = Math.round(track.totalLength / 10) / track.totalLength;
+  const latU = [0, 0.25, 0.5, 0.75, 1];
+  const stride = 1;
   for (let i = 0; i < N; i += stride) {
     const iNext = (i + stride) % N;
     const a = samples[i];
     const b = samples[iNext];
-    const segLen = Math.hypot(b.x - a.x, b.z - a.z);
     const surf = a.surface;
 
-    // Road deck quad
-    const aLx = a.x - a.rightX * a.roadHalfWidth;
-    const aLz = a.z - a.rightZ * a.roadHalfWidth;
-    const aRx = a.x + a.rightX * a.roadHalfWidth;
-    const aRz = a.z + a.rightZ * a.roadHalfWidth;
+    // Exact continuous V coordinates with integer wrap at Start/Finish (iNext === 0)
+    const v0 = a.s * vScale;
+    const v1 = (iNext === 0 ? track.totalLength : b.s) * vScale;
 
-    const bLx = b.x - b.rightX * b.roadHalfWidth;
-    const bLz = b.z - b.rightZ * b.roadHalfWidth;
-    const bRx = b.x + b.rightX * b.roadHalfWidth;
-    const bRz = b.z + b.rightZ * b.roadHalfWidth;
-
-    const v0 = a.s / 10;
-    const v1 = (a.s + segLen) / 10;
+    // True surface normals tilted with road slope
+    const aNy = Math.sqrt(Math.max(0.01, 1 - a.slope * a.slope));
+    const aNx = -a.tanX * a.slope;
+    const aNz = -a.tanZ * a.slope;
+    const bNy = Math.sqrt(Math.max(0.01, 1 - b.slope * b.slope));
+    const bNx = -b.tanX * b.slope;
+    const bNz = -b.tanZ * b.slope;
 
     const bucket = surfaceBuckets[surf];
-    // Triangle 1: aL, aR, bL | Triangle 2: aR, bR, bL (CCW facing +Y)
-    bucket.push(
-      aLx, a.y + 0.03, aLz, 0, 1, 0, 0, v0,
-      aRx, a.y + 0.03, aRz, 0, 1, 0, 1, v0,
-      bLx, b.y + 0.03, bLz, 0, 1, 0, 0, v1,
-      aRx, a.y + 0.03, aRz, 0, 1, 0, 1, v0,
-      bRx, b.y + 0.03, bRz, 0, 1, 0, 1, v1,
-      bLx, b.y + 0.03, bLz, 0, 1, 0, 0, v1
-    );
+    for (let sIdx = 0; sIdx < latU.length - 1; sIdx++) {
+      const u0 = latU[sIdx];
+      const u1 = latU[sIdx + 1];
+      const f0 = u0 * 2 - 1; // -1 .. +1
+      const f1 = u1 * 2 - 1;
+
+      const a0x = a.x + a.rightX * f0 * a.roadHalfWidth;
+      const a0z = a.z + a.rightZ * f0 * a.roadHalfWidth;
+      const a1x = a.x + a.rightX * f1 * a.roadHalfWidth;
+      const a1z = a.z + a.rightZ * f1 * a.roadHalfWidth;
+
+      const b0x = b.x + b.rightX * f0 * b.roadHalfWidth;
+      const b0z = b.z + b.rightZ * f0 * b.roadHalfWidth;
+      const b1x = b.x + b.rightX * f1 * b.roadHalfWidth;
+      const b1z = b.z + b.rightZ * f1 * b.roadHalfWidth;
+
+      // Triangle 1: a0, a1, b0 | Triangle 2: a1, b1, b0 (CCW facing +Y)
+      bucket.push(
+        a0x, a.y + 0.03, a0z, aNx, aNy, aNz, u0, v0,
+        a1x, a.y + 0.03, a1z, aNx, aNy, aNz, u1, v0,
+        b0x, b.y + 0.03, b0z, bNx, bNy, bNz, u0, v1,
+        a1x, a.y + 0.03, a1z, aNx, aNy, aNz, u1, v0,
+        b1x, b.y + 0.03, b1z, bNx, bNy, bNz, u1, v1,
+        b0x, b.y + 0.03, b0z, bNx, bNy, bNz, u0, v1
+      );
+    }
 
     // Sidewalks + Curbs + Embankment skirts on both sides
+    const curbHA = a.curbHeight;
+    const curbHB = b.curbHeight;
     for (const side of [-1, 1]) {
       const innerA = side * a.roadHalfWidth;
       const outerA = side * (a.barrierHalfWidth + 0.8);
@@ -294,7 +332,11 @@ export function buildBelgradeTrackScene(track) {
       const bx1 = b.x + b.rightX * outerB;
       const bz1 = b.z + b.rightZ * outerB;
 
-      const curbH = surf === 'dirt' ? 0.12 : 0.22;
+      // Leave a clean curb/sidewalk opening where a tram side street joins the right side!
+      if (side === 1 && isInTramThroat((ax1 + bx1) * 0.5, (az1 + bz1) * 0.5, 0.4)) {
+        continue;
+      }
+
       const swColor = surf === 'dirt' ? '#5e7e44' : surf === 'bridge' ? '#8c949c' : surf === 'kaldrma' ? '#b7aa95' : '#cbc4b8';
       const curbColor = surf === 'dirt'
         ? '#785a3d'
@@ -306,20 +348,20 @@ export function buildBelgradeTrackScene(track) {
       const swGeom = new THREE.BufferGeometry();
       const swPos = side > 0
         ? new Float32Array([
-            ax0, a.y + curbH, az0,
-            ax1, a.y + curbH, az1,
-            bx0, b.y + curbH, bz0,
-            ax1, a.y + curbH, az1,
-            bx1, b.y + curbH, bz1,
-            bx0, b.y + curbH, bz0,
+            ax0, a.y + curbHA, az0,
+            ax1, a.y + curbHA, az1,
+            bx0, b.y + curbHB, bz0,
+            ax1, a.y + curbHA, az1,
+            bx1, b.y + curbHB, bz1,
+            bx0, b.y + curbHB, bz0,
           ])
         : new Float32Array([
-            ax1, a.y + curbH, az1,
-            ax0, a.y + curbH, az0,
-            bx1, b.y + curbH, bz1,
-            ax0, a.y + curbH, az0,
-            bx0, b.y + curbH, bz0,
-            bx1, b.y + curbH, bz1,
+            ax1, a.y + curbHA, az1,
+            ax0, a.y + curbHA, az0,
+            bx1, b.y + curbHB, bz1,
+            ax0, a.y + curbHA, az0,
+            bx0, b.y + curbHB, bz0,
+            bx1, b.y + curbHB, bz1,
           ]);
       swGeom.setAttribute('position', new THREE.BufferAttribute(swPos, 3));
       curbGeoms.push(colorizeGeometry(swGeom, swColor, 0.015));
@@ -330,19 +372,19 @@ export function buildBelgradeTrackScene(track) {
       const rPos = side > 0
         ? new Float32Array([
             ax0, a.y, az0,
-            ax0, a.y + curbH, az0,
+            ax0, a.y + curbHA, az0,
             bx0, b.y, bz0,
-            ax0, a.y + curbH, az0,
-            bx0, b.y + curbH, bz0,
+            ax0, a.y + curbHA, az0,
+            bx0, b.y + curbHB, bz0,
             bx0, b.y, bz0,
           ])
         : new Float32Array([
-            ax0, a.y + curbH, az0,
+            ax0, a.y + curbHA, az0,
             ax0, a.y, az0,
-            bx0, b.y + curbH, bz0,
+            bx0, b.y + curbHB, bz0,
             ax0, a.y, az0,
             bx0, b.y, bz0,
-            bx0, b.y + curbH, bz0,
+            bx0, b.y + curbHB, bz0,
           ]);
       riseGeom.setAttribute('position', new THREE.BufferAttribute(rPos, 3));
       curbGeoms.push(colorizeGeometry(riseGeom, curbColor, 0.0));
@@ -354,19 +396,19 @@ export function buildBelgradeTrackScene(track) {
       const skirtGeom = new THREE.BufferGeometry();
       const sPos = side > 0
         ? new Float32Array([
-            ax1, a.y + curbH, az1,
+            ax1, a.y + curbHA, az1,
             ax1, a.y - dropDepth, az1,
-            bx1, b.y + curbH, bz1,
+            bx1, b.y + curbHB, bz1,
             ax1, a.y - dropDepth, az1,
             bx1, b.y - dropDepth, bz1,
-            bx1, b.y + curbH, bz1,
+            bx1, b.y + curbHB, bz1,
           ])
         : new Float32Array([
             ax1, a.y - dropDepth, az1,
-            ax1, a.y + curbH, az1,
+            ax1, a.y + curbHA, az1,
             bx1, b.y - dropDepth, bz1,
-            ax1, a.y + curbH, az1,
-            bx1, b.y + curbH, bz1,
+            ax1, a.y + curbHA, az1,
+            bx1, b.y + curbHB, bz1,
             bx1, b.y - dropDepth, bz1,
           ]);
       skirtGeom.setAttribute('position', new THREE.BufferAttribute(sPos, 3));
@@ -374,13 +416,45 @@ export function buildBelgradeTrackScene(track) {
       skirtGeom.dispose();
     }
 
-    // Brankov Most underside & concrete river piers every 18 segments
-    if (surf === 'bridge' && i % 24 === 0) {
-      const pierH = Math.max(4, a.y + 4);
-      bridgeStructGeoms.push(
-        makeBoxPart(3.8, pierH, 16.0, a.x, a.y - pierH * 0.5 - 1.2, a.z, '#707880', 0, a.yaw, 0, 0.02),
-        makeBoxPart(4.6, 1.4, 18.0, a.x, a.y - 1.5, a.z, '#515b66', 0, a.yaw, 0, 0.01)
+    // Brankov Most solid underside box-girder soffit (so bridge casts a grounded shadow onto Sava River!)
+    // + concrete river piers every 24 segments
+    if (surf === 'bridge') {
+      const aOut = a.barrierHalfWidth + 0.8;
+      const bOut = b.barrierHalfWidth + 0.8;
+      const alx = a.x - a.rightX * aOut;
+      const alz = a.z - a.rightZ * aOut;
+      const arx = a.x + a.rightX * aOut;
+      const arz = a.z + a.rightZ * aOut;
+      const blx = b.x - b.rightX * bOut;
+      const blz = b.z - b.rightZ * bOut;
+      const brx = b.x + b.rightX * bOut;
+      const brz = b.z + b.rightZ * bOut;
+
+      const soffitGeom = new THREE.BufferGeometry();
+      soffitGeom.setAttribute(
+        'position',
+        new THREE.BufferAttribute(
+          new Float32Array([
+            alx, a.y - 0.16, alz,
+            arx, a.y - 0.16, arz,
+            blx, b.y - 0.16, blz,
+            arx, a.y - 0.16, arz,
+            brx, b.y - 0.16, brz,
+            blx, b.y - 0.16, blz,
+          ]),
+          3
+        )
       );
+      bridgeStructGeoms.push(colorizeGeometry(soffitGeom, '#3d4c5c', 0.01));
+      soffitGeom.dispose();
+
+      if (i % 24 === 0) {
+        const pierH = Math.max(4, a.y + 4);
+        bridgeStructGeoms.push(
+          makeBoxPart(3.8, pierH, 16.0, a.x, a.y - pierH * 0.5 - 1.2, a.z, '#707880', 0, a.yaw, 0, 0.02),
+          makeBoxPart(4.6, 1.4, 18.0, a.x, a.y - 1.5, a.z, '#515b66', 0, a.yaw, 0, 0.01)
+        );
+      }
     }
   }
 
@@ -418,6 +492,178 @@ export function buildBelgradeTrackScene(track) {
     group.add(mesh);
   }
 
+  // ------------------------------------------------------------------------
+  // 1B. SIDE-STREET TRAM TURNOUTS & CURVED STEEL RAILS
+  //     Every tram corridor begins & ends by curving smoothly into a real
+  //     Belgrade side street instead of rails appearing/ending out of nowhere!
+  // ------------------------------------------------------------------------
+  const tramTurnoutGeoms = [];
+  for (const jc of tramJunctions) {
+    const pts = jc.pts;
+    const hw = jc.sideStreetHalfWidth;
+    const swW = 2.1;
+
+    for (let k = 0; k < pts.length - 1; k++) {
+      const a = pts[k];
+      const b = pts[k + 1];
+
+      // 1) Curved steel tram rails (groove + bright steel top) starting right at k=0 on the main street!
+      for (const rSide of [-1, 1]) {
+        const off = rSide * jc.railHalfGauge;
+        for (const [halfW, yOff, col] of [
+          [0.13, 0.052, '#2d2c2a'],
+          [0.05, 0.058, '#b9c0c7'],
+        ]) {
+          const ax0 = a.x + a.rightX * (off - halfW);
+          const az0 = a.z + a.rightZ * (off - halfW);
+          const ax1 = a.x + a.rightX * (off + halfW);
+          const az1 = a.z + a.rightZ * (off + halfW);
+          const bx0 = b.x + b.rightX * (off - halfW);
+          const bz0 = b.z + b.rightZ * (off - halfW);
+          const bx1 = b.x + b.rightX * (off + halfW);
+          const bz1 = b.z + b.rightZ * (off + halfW);
+
+          const rg = new THREE.BufferGeometry();
+          rg.setAttribute(
+            'position',
+            new THREE.BufferAttribute(
+              new Float32Array([
+                ax0, a.y + yOff, az0,
+                ax1, a.y + yOff, az1,
+                bx0, b.y + yOff, bz0,
+                ax1, a.y + yOff, az1,
+                bx1, b.y + yOff, bz1,
+                bx0, b.y + yOff, bz0,
+              ]),
+              3
+            )
+          );
+          tramTurnoutGeoms.push(colorizeGeometry(rg, col, 0.0));
+          rg.dispose();
+        }
+      }
+
+      // 2) Side-street asphalt deck (tucked cleanly at y + 0.022 so main boulevard asphalt stays crisp on top)
+      if (k >= 2) {
+        const ax0 = a.x - a.rightX * hw;
+        const az0 = a.z - a.rightZ * hw;
+        const ax1 = a.x + a.rightX * hw;
+        const az1 = a.z + a.rightZ * hw;
+        const bx0 = b.x - b.rightX * hw;
+        const bz0 = b.z - b.rightZ * hw;
+        const bx1 = b.x + b.rightX * hw;
+        const bz1 = b.z + b.rightZ * hw;
+
+        const ag = new THREE.BufferGeometry();
+        ag.setAttribute(
+          'position',
+          new THREE.BufferAttribute(
+            new Float32Array([
+              ax0, a.y + 0.022, az0,
+              ax1, a.y + 0.022, az1,
+              bx0, b.y + 0.022, bz0,
+              ax1, a.y + 0.022, az1,
+              bx1, b.y + 0.022, bz1,
+              bx0, b.y + 0.022, bz0,
+            ]),
+            3
+          )
+        );
+        tramTurnoutGeoms.push(colorizeGeometry(ag, '#5c5a57', 0.01));
+        ag.dispose();
+      }
+
+      // 3) Side-street sidewalks, curbs & embankment skirts (once clear of main boulevard barrier)
+      if (k >= 9) {
+        for (const side of [-1, 1]) {
+          const inA = side * hw;
+          const outA = side * (hw + swW);
+          const ax0 = a.x + a.rightX * inA;
+          const az0 = a.z + a.rightZ * inA;
+          const ax1 = a.x + a.rightX * outA;
+          const az1 = a.z + a.rightZ * outA;
+          const bx0 = b.x + b.rightX * inA;
+          const bz0 = b.z + b.rightZ * inA;
+          const bx1 = b.x + b.rightX * outA;
+          const bz1 = b.z + b.rightZ * outA;
+          const ch = 0.22;
+
+          // Sidewalk top
+          const sg = new THREE.BufferGeometry();
+          sg.setAttribute(
+            'position',
+            new THREE.BufferAttribute(
+              side > 0
+                ? new Float32Array([
+                    ax0, a.y + ch, az0, ax1, a.y + ch, az1, bx0, b.y + ch, bz0,
+                    ax1, a.y + ch, az1, bx1, b.y + ch, bz1, bx0, b.y + ch, bz0,
+                  ])
+                : new Float32Array([
+                    ax1, a.y + ch, az1, ax0, a.y + ch, az0, bx1, b.y + ch, bz1,
+                    ax0, a.y + ch, az0, bx0, b.y + ch, bz0, bx1, b.y + ch, bz1,
+                  ]),
+              3
+            )
+          );
+          curbGeoms.push(colorizeGeometry(sg, '#cbc4b8', 0.015));
+          sg.dispose();
+
+          // Outer skirt
+          const skg = new THREE.BufferGeometry();
+          skg.setAttribute(
+            'position',
+            new THREE.BufferAttribute(
+              side > 0
+                ? new Float32Array([
+                    ax1, a.y + ch, az1, ax1, a.y - 8.5, az1, bx1, b.y + ch, bz1,
+                    ax1, a.y - 8.5, az1, bx1, b.y - 8.5, bz1, bx1, b.y + ch, bz1,
+                  ])
+                : new Float32Array([
+                    ax1, a.y - 8.5, az1, ax1, a.y + ch, az1, bx1, b.y - 8.5, bz1,
+                    ax1, a.y + ch, az1, bx1, b.y + ch, bz1, bx1, b.y - 8.5, bz1,
+                  ]),
+              3
+            )
+          );
+          skirtGeoms.push(colorizeGeometry(skg, '#8d8476', 0.02));
+          skg.dispose();
+        }
+      }
+    }
+
+    // Overhead Belgrade tram catenary portal at the side-street mouth!
+    const mouth = pts[13];
+    if (mouth) {
+      const span = hw + 1.1;
+      for (const s of [-1, 1]) {
+        const px = mouth.x + mouth.rightX * s * span;
+        const pz = mouth.z + mouth.rightZ * s * span;
+        tramTurnoutGeoms.push(
+          makeCylinderPart(0.14, 0.19, 6.8, 6, px, mouth.y + 3.4, pz, '#3c434a', 0, 0, 0, 0.01)
+        );
+      }
+      tramTurnoutGeoms.push(
+        makeBoxPart(span * 2 + 0.3, 0.16, 0.16, mouth.x, mouth.y + 6.4, mouth.z, '#3c434a', 0, mouth.yaw, 0, 0),
+        makeBoxPart(2.6, 0.55, 0.18, mouth.x, mouth.y + 6.0, mouth.z, '#f5c518', 0, mouth.yaw, 0, 0)
+      );
+    }
+  }
+
+  if (tramTurnoutGeoms.length) {
+    const tramTurnoutMesh = new THREE.Mesh(
+      mergeColoredGeometries(tramTurnoutGeoms),
+      new THREE.MeshStandardMaterial({
+        vertexColors: true,
+        flatShading: true,
+        roughness: 0.72,
+        metalness: 0.12,
+        side: THREE.DoubleSide,
+      })
+    );
+    tramTurnoutMesh.receiveShadow = true;
+    group.add(tramTurnoutMesh);
+  }
+
   // Merged curbs/sidewalks + embankments + bridge piers (2 draw calls!)
   const curbMesh = new THREE.Mesh(
     mergeColoredGeometries(curbGeoms),
@@ -427,11 +673,23 @@ export function buildBelgradeTrackScene(track) {
   group.add(curbMesh);
 
   const skirtMesh = new THREE.Mesh(
-    mergeColoredGeometries([...skirtGeoms, ...bridgeStructGeoms]),
+    mergeColoredGeometries(skirtGeoms),
     new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.9, side: THREE.DoubleSide })
   );
   skirtMesh.receiveShadow = true;
   group.add(skirtMesh);
+
+  // Separate Brankov Most structural mesh (underside deck + concrete piers) with castShadow = true
+  // so the bridge casts a crisp shadow on the Sava River and cars never look like they float over water!
+  if (bridgeStructGeoms.length) {
+    const bridgeStructMesh = new THREE.Mesh(
+      mergeColoredGeometries(bridgeStructGeoms),
+      new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.88, side: THREE.DoubleSide })
+    );
+    bridgeStructMesh.castShadow = true;
+    bridgeStructMesh.receiveShadow = true;
+    group.add(bridgeStructMesh);
+  }
 
   // Checkered Start/Finish Line Decal at s = 0 (Trg Republike)
   const sfPt = track.sampleAt(0);
@@ -446,8 +704,8 @@ export function buildBelgradeTrackScene(track) {
   );
   startLineMesh.rotation.order = 'YXZ';
   startLineMesh.rotation.y = sfPt.yaw;
-  startLineMesh.rotation.x = -Math.PI / 2;
-  startLineMesh.position.set(sfPt.x, sfPt.y + 0.06, sfPt.z);
+  startLineMesh.rotation.x = -Math.PI / 2 - Math.asin(Math.max(-0.5, Math.min(0.5, sfPt.slope)));
+  startLineMesh.position.set(sfPt.x, sfPt.y + 0.055, sfPt.z);
   startLineMesh.receiveShadow = true;
   group.add(startLineMesh);
 
@@ -461,7 +719,7 @@ export function buildBelgradeTrackScene(track) {
   const dummy = new THREE.Object3D();
   const upVec = new THREE.Vector3(0, 1, 0);
 
-  const railStep = 3; // every ~7.8m
+  const railStep = 2; // every ~6m (exact divisor of N=1280 -> seamless loop closure & crisp corners!)
   for (const side of [-1, 1]) {
     let railIdx = 0;
     for (let i = 0; i < N; i += railStep) {
@@ -470,11 +728,18 @@ export function buildBelgradeTrackScene(track) {
       const offA = side * (a.barrierHalfWidth + 0.15);
       const offB = side * (b.barrierHalfWidth + 0.15);
 
-      const p1 = new THREE.Vector3(a.x + a.rightX * offA, a.y + 0.22, a.z + a.rightZ * offA);
-      const p2 = new THREE.Vector3(b.x + b.rightX * offB, b.y + 0.22, b.z + b.rightZ * offB);
+      const p1 = new THREE.Vector3(a.x + a.rightX * offA, a.y + a.curbHeight, a.z + a.rightZ * offA);
+      const p2 = new THREE.Vector3(b.x + b.rightX * offB, b.y + b.curbHeight, b.z + b.rightZ * offB);
+      const mid = p1.clone().add(p2).multiplyScalar(0.5);
+
+      // Leave a clean opening in the right-side guardrail where tram side streets branch off!
+      if (side === 1 && (isInTramThroat(mid.x, mid.z, 1.4) || isInTramThroat(p1.x, p1.z, 0.8))) {
+        railIdx++;
+        continue;
+      }
+
       const segVec = p2.clone().sub(p1);
       const segLen = segVec.length();
-      const mid = p1.clone().add(p2).multiplyScalar(0.5);
 
       // Post
       dummy.position.set(p1.x, p1.y + 0.52, p1.z);
@@ -654,12 +919,12 @@ export function buildBelgradeTrackScene(track) {
   // ------------------------------------------------------------------------
   const terrainW = 1950;
   const terrainD = 1950;
-  const segX = 96;
-  const segZ = 96;
+  const segX = 240; // ~8.1m cells so terrain hugs curves/hills cleanly without bridging across streets!
+  const segZ = 240;
   const terrGeom = new THREE.PlaneGeometry(terrainW, terrainD, segX, segZ);
   terrGeom.rotateX(-Math.PI / 2);
 
-  // Center around Belgrade loop centroid (~-50, 200)
+  // Center around Belgrade loop centroid (~-70, 180)
   const centerX = -70;
   const centerZ = 180;
   const posAttr = terrGeom.attributes.position;
@@ -693,6 +958,62 @@ export function buildBelgradeTrackScene(track) {
     terrColors[i * 3 + 1] = Math.min(1, Math.max(0, tmpCol.g + n));
     terrColors[i * 3 + 2] = Math.min(1, Math.max(0, tmpCol.b + n));
   }
+
+  // Zero-intrusion safety pass: clamp every terrain vertex whose adjacent triangles
+  // overlap any road or sidewalk footprint so hills can NEVER poke through the street!
+  const cols = segX + 1;
+  const cellW = terrainW / segX;
+  const cellD = terrainD / segZ;
+  const cellPad = Math.hypot(cellW, cellD) + 1.2;
+  for (let s = 0; s < N; s++) {
+    const p = samples[s];
+    const clearR = p.barrierHalfWidth + 0.8 + cellPad;
+    const maxAllowedY = p.y - (p.surface === 'bridge' ? 2.4 : 0.45);
+    const minIx = Math.max(0, Math.floor((p.x - clearR - centerX + terrainW * 0.5) / cellW));
+    const maxIx = Math.min(segX, Math.ceil((p.x + clearR - centerX + terrainW * 0.5) / cellW));
+    const minIz = Math.max(0, Math.floor((p.z - clearR - centerZ + terrainD * 0.5) / cellD));
+    const maxIz = Math.min(segZ, Math.ceil((p.z + clearR - centerZ + terrainD * 0.5) / cellD));
+    for (let iz = minIz; iz <= maxIz; iz++) {
+      for (let ix = minIx; ix <= maxIx; ix++) {
+        const idx = iz * cols + ix;
+        const vx = posAttr.getX(idx);
+        const vz = posAttr.getZ(idx);
+        if (Math.hypot(vx - p.x, vz - p.z) <= clearR) {
+          const vy = posAttr.getY(idx);
+          if (vy > maxAllowedY) {
+            posAttr.setY(idx, maxAllowedY);
+          }
+        }
+      }
+    }
+  }
+
+  // Also clamp terrain cleanly beneath every tram side-street branch!
+  for (const jc of tramJunctions) {
+    for (let k = 2; k < jc.pts.length; k++) {
+      const p = jc.pts[k];
+      const clearR = jc.sideStreetHalfWidth + 2.4 + cellPad;
+      const maxAllowedY = p.y - 0.45;
+      const minIx = Math.max(0, Math.floor((p.x - clearR - centerX + terrainW * 0.5) / cellW));
+      const maxIx = Math.min(segX, Math.ceil((p.x + clearR - centerX + terrainW * 0.5) / cellW));
+      const minIz = Math.max(0, Math.floor((p.z - clearR - centerZ + terrainD * 0.5) / cellD));
+      const maxIz = Math.min(segZ, Math.ceil((p.z + clearR - centerZ + terrainD * 0.5) / cellD));
+      for (let iz = minIz; iz <= maxIz; iz++) {
+        for (let ix = minIx; ix <= maxIx; ix++) {
+          const idx = iz * cols + ix;
+          const vx = posAttr.getX(idx);
+          const vz = posAttr.getZ(idx);
+          if (Math.hypot(vx - p.x, vz - p.z) <= clearR) {
+            const vy = posAttr.getY(idx);
+            if (vy > maxAllowedY) {
+              posAttr.setY(idx, maxAllowedY);
+            }
+          }
+        }
+      }
+    }
+  }
+
   terrGeom.setAttribute('color', new THREE.BufferAttribute(terrColors, 3));
   terrGeom.computeVertexNormals();
 

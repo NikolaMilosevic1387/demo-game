@@ -2,23 +2,43 @@ import * as THREE from 'three/webgpu';
 import { createInkPipeline } from './inkPostProcess.js';
 
 /**
+ * Detect mobile/phone environments so we can choose mobile-friendly GPU defaults
+ * (lower DPR cap, skip MSAA & heavy depth post-process by default, lighter shadows).
+ */
+export function detectMobileDevice() {
+  const ua = navigator.userAgent || '';
+  if (/Android|iPhone|iPad|iPod|Mobile|webOS|BlackBerry|IEMobile|Opera Mini/i.test(ua)) {
+    return true;
+  }
+  const coarse =
+    window.matchMedia?.('(pointer: coarse)').matches ||
+    window.matchMedia?.('(any-pointer: coarse)').matches;
+  const smallViewport = Math.min(window.innerWidth || 9999, window.innerHeight || 9999) <= 900;
+  return !!(coarse && smallViewport);
+}
+
+/**
  * Creates the optimal Three.js r187 WebGPURenderer (with automatic WebGL2 fallback)
- * plus our TSL Ink/Rim Post-Processing pipeline.
+ * plus our TSL Ink/Rim Post-Processing pipeline (automatically scaled for mobile GPUs).
  */
 export async function createGameRenderer(canvas, scene, camera) {
   const params = new URLSearchParams(window.location.search);
   const forceWebGL = params.get('webgl') === '1';
+  const isMobile = params.get('mobile') === '1' ? true : (params.get('mobile') === '0' ? false : detectMobileDevice());
 
   let renderer;
   let isWebGPU = false;
 
-  const maxDpr = Math.min(window.devicePixelRatio || 1, 1.45);
+  const maxDpr = isMobile
+    ? Math.min(window.devicePixelRatio || 1, 1.0)
+    : Math.min(window.devicePixelRatio || 1, 1.45);
   let currentDpr = maxDpr;
+  const minDpr = isMobile ? 0.65 : 0.85;
 
   const buildRenderer = async (useForceWebGL) => {
     const r = new THREE.WebGPURenderer({
       canvas,
-      antialias: true,
+      antialias: !isMobile,
       powerPreference: 'high-performance',
       forceWebGL: useForceWebGL,
     });
@@ -27,7 +47,7 @@ export async function createGameRenderer(canvas, scene, camera) {
     r.toneMapping = THREE.ACESFilmicToneMapping;
     r.toneMappingExposure = 1.08;
     r.shadowMap.enabled = true;
-    r.shadowMap.type = THREE.PCFSoftShadowMap;
+    r.shadowMap.type = isMobile ? THREE.BasicShadowMap : THREE.PCFSoftShadowMap;
     await r.init();
     return r;
   };
@@ -42,7 +62,9 @@ export async function createGameRenderer(canvas, scene, camera) {
   }
 
   let inkPipeline = null;
-  let usePostProcess = params.get('ink') !== '0';
+  const inkParam = params.get('ink');
+  // Skip expensive full-screen depth-pass post-processing by default on mobile GPUs
+  let usePostProcess = inkParam === '1' ? true : (inkParam === '0' ? false : !isMobile);
 
   if (usePostProcess) {
     try {
@@ -63,23 +85,38 @@ export async function createGameRenderer(canvas, scene, camera) {
   };
 
   window.addEventListener('resize', resize);
+  window.addEventListener('orientationchange', () => {
+    setTimeout(resize, 120);
+  });
 
   let lowFpsStreak = 0;
 
   return {
     renderer,
     isWebGPU,
+    isMobile,
     backendLabel: isWebGPU ? 'WebGPU' : 'WebGL2',
     inkPipeline,
     resize,
     adaptQuality(fps) {
-      // Automatically keep browser smooth at 60 FPS on lower-end integrated GPUs
-      if (fps > 0 && fps < 46 && currentDpr > 0.85) {
+      // Automatically keep browser smooth on mobile & lower-end integrated GPUs
+      if (fps > 0 && fps < 46) {
         lowFpsStreak++;
-        if (lowFpsStreak >= 3) {
-          currentDpr = Math.max(0.85, currentDpr - 0.25);
+        const triggerStreak = isMobile ? 2 : 3;
+        if (lowFpsStreak >= triggerStreak) {
           lowFpsStreak = 0;
-          resize();
+          if (usePostProcess && isMobile) {
+            usePostProcess = false;
+            return;
+          }
+          if (currentDpr > minDpr) {
+            currentDpr = Math.max(minDpr, +(currentDpr - 0.15).toFixed(2));
+            resize();
+            return;
+          }
+          if (isMobile && fps < 36 && renderer.shadowMap.enabled) {
+            renderer.shadowMap.enabled = false;
+          }
         }
       } else {
         lowFpsStreak = 0;

@@ -1079,6 +1079,9 @@ export function createYugo45({ isGhost = false } = {}) {
   }
 
   let backfireTimer = 0;
+  let beatSpringPos = 0;
+  let beatSpringVel = 0;
+  let lastBeatCount = -1;
 
   return {
     root,
@@ -1110,8 +1113,8 @@ export function createYugo45({ isGhost = false } = {}) {
       }
 
       const isOffroad = state.surface === 'dirt';
-      const chatter = (state.surface === 'kaldrma' || isOffroad) && state.speed > 4
-        ? Math.sin(timeSec * (isOffroad ? 34 : 46)) * (isOffroad ? 0.032 : 0.018) * clamp(state.speed / 24, 0, 1)
+      const chatter = isOffroad && state.speed > 5
+        ? Math.sin(timeSec * 16) * 0.008 * clamp(state.speed / 24, 0, 1)
         : 0;
 
       // Pothole suspension bounce decay!
@@ -1120,15 +1123,35 @@ export function createYugo45({ isGhost = false } = {}) {
       }
       const potholeLift = state.potholeJolt ? Math.sin(state.potholeJolt * Math.PI * 2.5) * 0.14 * state.potholeJolt : 0;
 
-      // LIVE MUSIC BEAT BOUNCE: Yugo suspension & subwoofer pump cleanly to Radio Lola / Cerak 808s!
-      const bass = beat?.bassEnergy || 0;
-      const beatLift = bass * (beat?.isCerak ? 0.075 : 0.052);
-      const beatRoll = bass * Math.sin(timeSec * 14) * (beat?.isCerak ? 0.032 : 0.018);
+      // LIVE MUSIC SQUASH & STRETCH: Yugo body stretches tall & narrow on kick/808 hits, then squashes wide & low on rebound!
+      const stepDt = Math.min(dt, 0.05);
+      if (beat?.enabled) {
+        if (beat.beatCount !== lastBeatCount && beat.beatPulse > 0.5) {
+          lastBeatCount = beat.beatCount;
+          const strength = beat.isCerak ? 1.0 : 0.84;
+          beatSpringVel = Math.min(beatSpringVel + 2.5 * strength, 3.6);
+        }
+      } else {
+        lastBeatCount = beat?.beatCount ?? -1;
+      }
 
-      bodyPivot.position.y = chatter + potholeLift + beatLift + Math.sin(timeSec * 14) * 0.004 * clamp(state.rpm, 0, 1);
-      bodyPivot.scale.set(1 + bass * 0.025, 1 + bass * 0.042, 1 + bass * 0.018);
-      bodyPivot.rotation.x = clamp(state.pitch - bass * 0.018, -0.11, 0.11);
-      bodyPivot.rotation.z = clamp(state.roll + beatRoll, -0.16, 0.16);
+      const omega = 19.0;
+      const zeta = 0.34;
+      const springAcc = -omega * omega * beatSpringPos - 2 * zeta * omega * beatSpringVel;
+      beatSpringVel += springAcc * stepDt;
+      beatSpringPos += beatSpringVel * stepDt;
+
+      const flux = beat?.enabled ? (beat.bassFlux || 0) : 0;
+      const stretch = clamp(beatSpringPos + flux * (beat?.isCerak ? 0.055 : 0.04), -0.11, 0.17);
+      const scaleY = 1 + stretch;
+      const scaleX = 1 - stretch * 0.52;
+      const scaleZ = 1 - stretch * 0.36;
+      const beatLift = Math.max(0, stretch) * 0.42;
+
+      bodyPivot.position.y = chatter + potholeLift + beatLift;
+      bodyPivot.scale.set(scaleX, scaleY, scaleZ);
+      bodyPivot.rotation.x = clamp(state.pitch - stretch * 0.16, -0.11, 0.11);
+      bodyPivot.rotation.z = clamp(state.roll, -0.16, 0.16);
 
       tailRedMat.emissiveIntensity = state.braking ? 2.2 : 0.42;
       reverseMat.emissiveIntensity = state.reversing ? 1.6 : 0.0;

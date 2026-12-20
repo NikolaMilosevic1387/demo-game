@@ -88,8 +88,9 @@ function createSkyTexture(stops) {
  * Stylized Belgrade Sky Dome, painted floating low-poly clouds, fog,
  * hemisphere bounce, and car-tracking directional sunlight shadows.
  */
-export function createSkyAndLighting(scene, waterMesh) {
-  const skyGeom = new THREE.SphereGeometry(1450, 24, 16);
+export function createSkyAndLighting(scene, waterMesh, options = {}) {
+  const isMobile = !!options.isMobile;
+  const skyGeom = new THREE.SphereGeometry(1450, isMobile ? 16 : 24, isMobile ? 12 : 16);
   const skyMat = new THREE.MeshBasicMaterial({
     map: createSkyTexture(MOOD_PRESETS.golden.skyStops),
     side: THREE.BackSide,
@@ -142,10 +143,11 @@ export function createSkyAndLighting(scene, waterMesh) {
 
   const sunLight = new THREE.DirectionalLight('#ffe0a8', 2.35);
   sunLight.castShadow = true;
-  sunLight.shadow.mapSize.set(1024, 1024);
+  const shadowSize = isMobile ? 512 : 1024;
+  sunLight.shadow.mapSize.set(shadowSize, shadowSize);
   sunLight.shadow.camera.near = 15;
-  sunLight.shadow.camera.far = 260;
-  const shadowExtent = 52;
+  sunLight.shadow.camera.far = isMobile ? 190 : 260;
+  const shadowExtent = isMobile ? 38 : 52;
   sunLight.shadow.camera.left = -shadowExtent;
   sunLight.shadow.camera.right = shadowExtent;
   sunLight.shadow.camera.top = shadowExtent;

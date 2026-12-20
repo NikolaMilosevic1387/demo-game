@@ -123,7 +123,7 @@ export function createCameraRig(camera) {
       const height = (isClose ? 1.88 : 2.52) + speedRatio * 0.18;
       const lookAhead = isClose ? 8.0 : 9.2;
 
-      const shakeAmt = state.impactShake * 0.24 + (state.surface === 'kaldrma' ? speedRatio * 0.04 : 0);
+      const shakeAmt = state.impactShake * 0.24;
       const sx = shakeAmt ? (Math.random() - 0.5) * shakeAmt : 0;
       const sy = shakeAmt ? (Math.random() - 0.5) * shakeAmt : 0;
 

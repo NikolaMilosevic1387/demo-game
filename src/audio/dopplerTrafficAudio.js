@@ -12,19 +12,19 @@ export const TAXI_SHOUT_CATALOG = [
   { id: 'taxi_04', url: './assets/audio/taxi/taxi_04.mp3', text: 'EJ BRE, POLAKO, ODE MI BRANIK!',     voice: 'female', kind: 'heckle' },
   { id: 'taxi_05', url: './assets/audio/taxi/taxi_05.mp3', text: 'ČUVAJ RETROVIZOR, KRALJU!',          voice: 'male',   kind: 'heckle' },
   { id: 'taxi_06', url: './assets/audio/taxi/taxi_06.mp3', text: 'KUD SI NAVALIO, NISAM TI JA RELI!',  voice: 'male',   kind: 'heckle' },
-  { id: 'taxi_07', url: './assets/audio/taxi/taxi_07.mp3', text: 'ŠTA SE GURAŠ, NISMO U FORMULI 1!',   voice: 'male',   kind: 'heckle' },
+  { id: 'taxi_07', url: './assets/audio/taxi/taxi_07.mp3', text: 'ŠTA SE GURAŠ BRE?!',                  voice: 'male',   kind: 'heckle' },
   { id: 'taxi_08', url: './assets/audio/taxi/taxi_08.mp3', text: 'PAZI BRANIK, NA LIZING MI JE!',      voice: 'male',   kind: 'heckle' },
-  { id: 'taxi_09', url: './assets/audio/taxi/taxi_09.mp3', text: 'MALO FALI DA MI ODNESEŠ VRATA!',     voice: 'female', kind: 'heckle' },
-  { id: 'taxi_10', url: './assets/audio/taxi/taxi_10.mp3', text: 'NISI SAM NA ULICI, ŠAMPIONE!',       voice: 'male',   kind: 'heckle' },
+  { id: 'taxi_09', url: './assets/audio/taxi/taxi_09.mp3', text: 'EJ, ODNESE MI VRATA!',               voice: 'female', kind: 'heckle' },
+  { id: 'taxi_10', url: './assets/audio/taxi/taxi_10.mp3', text: 'NISI SAM NA ULICI, MAJSTORE!',       voice: 'male',   kind: 'heckle' },
   { id: 'taxi_11', url: './assets/audio/taxi/taxi_11.mp3', text: 'ALOO MAJSTORE, POLAKO MALO!',        voice: 'male',   kind: 'heckle' },
   { id: 'taxi_12', url: './assets/audio/taxi/taxi_12.mp3', text: 'BRE ŠTA VOZIŠ TO, LETI KO RAKETA!',  voice: 'male',   kind: 'heckle' },
   { id: 'taxi_13', url: './assets/audio/taxi/taxi_13.mp3', text: 'OTKUD JUGO OVAKO BRZ, BRATE?!',      voice: 'male',   kind: 'heckle' },
   { id: 'taxi_14', url: './assets/audio/taxi/taxi_14.mp3', text: 'JEL TI RADI SIRENA IL SAMO GAS?!',   voice: 'male',   kind: 'heckle' },
   { id: 'taxi_15', url: './assets/audio/taxi/taxi_15.mp3', text: 'SLAVIJA STOJI OD JUTROS, BRATE!',    voice: 'male',   kind: 'heckle' },
   { id: 'taxi_16', url: './assets/audio/taxi/taxi_16.mp3', text: 'ČEKAJ RED KO SVI NORMALNI LJUDI!',   voice: 'male',   kind: 'heckle' },
-  { id: 'taxi_17', url: './assets/audio/taxi/taxi_17.mp3', text: 'AJDE BRE PROLAZI KAD SI VEĆ KRENUO!', voice: 'female', kind: 'heckle' },
-  { id: 'taxi_18', url: './assets/audio/taxi/taxi_18.mp3', text: 'KOJI TI JE OVO PRILAZ NA SLAVIJU?!', voice: 'male',   kind: 'heckle' },
-  { id: 'taxi_19', url: './assets/audio/taxi/taxi_19.mp3', text: 'ALOOO BRE, UDARI ME!! PAZI!!',       voice: 'male',   kind: 'bump' },
+  { id: 'taxi_17', url: './assets/audio/taxi/taxi_17.mp3', text: 'AJDE BRE PROLAZI VEĆ JEDNOM!',       voice: 'female', kind: 'heckle' },
+  { id: 'taxi_18', url: './assets/audio/taxi/taxi_18.mp3', text: 'KOJI TI JE OVO PRILAZ, BRATE?!',     voice: 'male',   kind: 'heckle' },
+  { id: 'taxi_19', url: './assets/audio/taxi/taxi_19.mp3', text: 'ALOOO BRE, UDARI ME!!',              voice: 'male',   kind: 'bump' },
   { id: 'taxi_20', url: './assets/audio/taxi/taxi_20.mp3', text: 'STANI BRE! KO ĆE OVO DA PLATI?!',    voice: 'male',   kind: 'bump' },
 ];
 
@@ -44,12 +44,12 @@ const DOPPLER_C_EFF = 158;
 const DOPPLER_MIN = 0.56;
 const DOPPLER_MAX = 1.58;
 
-function makeSoftClipCurve(drive = 1.8, samples = 1024) {
+function makeSoftClipCurve(drive = 1.8, asym = 0.0, samples = 1024) {
   const curve = new Float32Array(samples);
   const norm = Math.tanh(drive) || 1;
   for (let i = 0; i < samples; i++) {
     const x = (i * 2) / (samples - 1) - 1;
-    curve[i] = Math.tanh(x * drive) / norm;
+    curve[i] = Math.tanh(x * drive + asym * x * x) / norm;
   }
   return curve;
 }
@@ -179,40 +179,79 @@ export function createDopplerTrafficAudio(options = {}) {
     hornBus.gain.value = 0.92;
     hornBus.connect(compressor);
 
-    // ---- 2. Car-Window Yelling Projection Bus ----
-    // Cuts boomy studio lows, boosts shouting vocal formants (~2.1kHz), adds subtle shouting grit!
+    // ---- 2. Outdoor Belgrade Street / Car-Window Acoustic Voice Bus ----
+    // Strips dry studio lows & synthetic AI top-end sibilance, adds warm hoarse grit
+    // and subtle concrete-facade street slapback echo so voices sit organically in traffic!
     voiceBus = ctx.createGain();
-    voiceBus.gain.value = 1.45;
+    voiceBus.gain.value = 0.94;
 
     const voiceHP = ctx.createBiquadFilter();
     voiceHP.type = 'highpass';
-    voiceHP.frequency.value = 225;
-    voiceHP.Q.value = 0.8;
+    voiceHP.frequency.value = 320;
+    voiceHP.Q.value = 0.75;
+
+    const voiceLP = ctx.createBiquadFilter();
+    voiceLP.type = 'lowpass';
+    voiceLP.frequency.value = 3300;
+    voiceLP.Q.value = 0.85;
+
+    const voiceBody = ctx.createBiquadFilter();
+    voiceBody.type = 'peaking';
+    voiceBody.frequency.value = 1150;
+    voiceBody.Q.value = 1.05;
+    voiceBody.gain.value = 3.2;
 
     const voicePresence = ctx.createBiquadFilter();
     voicePresence.type = 'peaking';
     voicePresence.frequency.value = 2150;
-    voicePresence.Q.value = 1.15;
-    voicePresence.gain.value = 6.2;
+    voicePresence.Q.value = 1.25;
+    voicePresence.gain.value = 3.8;
 
-    const voiceBody = ctx.createBiquadFilter();
-    voiceBody.type = 'peaking';
-    voiceBody.frequency.value = 880;
-    voiceBody.Q.value = 1.0;
-    voiceBody.gain.value = 2.5;
+    const voiceComp = ctx.createDynamicsCompressor();
+    voiceComp.threshold.value = -22;
+    voiceComp.knee.value = 16;
+    voiceComp.ratio.value = 4.5;
+    voiceComp.attack.value = 0.006;
+    voiceComp.release.value = 0.11;
 
-    voiceClipCurve = makeSoftClipCurve(1.65);
+    voiceClipCurve = makeSoftClipCurve(1.95, 0.14);
     const voiceSat = ctx.createWaveShaper();
     voiceSat.curve = voiceClipCurve;
     voiceSat.oversample = '2x';
 
-    hornClipCurve = makeSoftClipCurve(2.15);
+    hornClipCurve = makeSoftClipCurve(2.15, 0.0);
+
+    // Subtle Belgrade building-facade street slapback (breaks dry studio TTS feel!)
+    const slapLP = ctx.createBiquadFilter();
+    slapLP.type = 'lowpass';
+    slapLP.frequency.value = 1950;
+
+    const slap1 = ctx.createDelay(0.1);
+    slap1.delayTime.value = 0.019;
+    const slap1Gain = ctx.createGain();
+    slap1Gain.gain.value = 0.18;
+
+    const slap2 = ctx.createDelay(0.1);
+    slap2.delayTime.value = 0.044;
+    const slap2Gain = ctx.createGain();
+    slap2Gain.gain.value = 0.11;
 
     voiceBus.connect(voiceHP);
-    voiceHP.connect(voiceBody);
+    voiceHP.connect(voiceLP);
+    voiceLP.connect(voiceBody);
     voiceBody.connect(voicePresence);
-    voicePresence.connect(voiceSat);
+    voicePresence.connect(voiceComp);
+    voiceComp.connect(voiceSat);
+
+    // Dry street signal + short urban facade reflections
     voiceSat.connect(compressor);
+    voiceSat.connect(slapLP);
+    slapLP.connect(slap1);
+    slap1.connect(slap1Gain);
+    slap1Gain.connect(compressor);
+    slapLP.connect(slap2);
+    slap2.connect(slap2Gain);
+    slap2Gain.connect(compressor);
 
     // Shared white noise buffer for air whoosh / formant consonant breath
     const len = ctx.sampleRate;
@@ -526,8 +565,8 @@ export function createDopplerTrafficAudio(options = {}) {
   function playTaxiYell(vehicle, shoutEntry, opts = {}) {
     if (!unlocked || !enabled || !ctx || !vehicle) return 0;
 
-    const spatial = computeSpatial(vehicle, 88, 9.5);
-    if (spatial.dist > 85) return 0;
+    const spatial = computeSpatial(vehicle, 72, 7.6);
+    if (spatial.dist > 68) return 0;
 
     enforcePolyphony('yell', 2);
 
@@ -537,16 +576,16 @@ export function createDopplerTrafficAudio(options = {}) {
     const pitchVar = opts.pitchVar ?? (vehicle.voicePitch || 1.0);
 
     // Gently duck Yugo radio briefly when an angry taxi driver yells right near you
-    const estimatedDur = audioBuf ? audioBuf.duration / Math.max(0.7, pitchVar) : 1.35;
-    if (spatial.dist < 42) {
+    const estimatedDur = audioBuf ? audioBuf.duration / Math.max(0.7, pitchVar) : 1.25;
+    if (spatial.dist < 34) {
       onShoutStart?.(estimatedDur, spatial.gain);
     }
 
     if (audioBuf) {
-      const stage = createSpatialStage(voiceBus, spatial, 1.15);
+      const stage = createSpatialStage(voiceBus, spatial, 0.92);
       const src = ctx.createBufferSource();
       src.buffer = audioBuf;
-      src.playbackRate.setValueAtTime(clamp(pitchVar * spatial.doppler, 0.5, 1.75), now);
+      src.playbackRate.setValueAtTime(clamp(pitchVar * spatial.doppler, 0.52, 1.68), now);
       src.connect(stage.airFilter);
       src.start(now);
 
@@ -558,9 +597,9 @@ export function createDopplerTrafficAudio(options = {}) {
         text: shoutEntry?.text || '',
         source: vehicle,
         stage,
-        maxDist: 88,
-        refDist: 9.5,
-        baseGain: 1.15,
+        maxDist: 72,
+        refDist: 7.6,
+        baseGain: 0.92,
         endTime,
         doppler: spatial.doppler,
         minDoppler: spatial.doppler,
@@ -745,6 +784,98 @@ export function createDopplerTrafficAudio(options = {}) {
       },
       onCleanup() {
         try { o1.stop(); o2.stop(); o1.disconnect(); o2.disconnect(); lp.disconnect(); env.disconnect(); } catch { /* ignore */ }
+      },
+    };
+    activeVoices.push(voice);
+    return dur;
+  }
+
+  /**
+   * Authentic Belgrade GSP Tram Metallic Bell ("CING-CING!" / "ZVR-ZVR!") with 3D Doppler shift!
+   */
+  function playTramBell(vehicle) {
+    if (!unlocked || !enabled || !ctx || !vehicle) return 0;
+    const spatial = computeSpatial(vehicle, 125, 9.5);
+    if (spatial.dist > 120) return 0;
+
+    const now = ctx.currentTime;
+    const dur = 0.92;
+    const endTime = now + dur;
+    const stage = createSpatialStage(hornBus, spatial, 0.42);
+
+    const baseF1 = 1140 + Math.random() * 60;
+    const baseF2 = baseF1 * 2.18; // metallic inharmonic bell overtone
+    const baseF3 = baseF1 * 3.42;
+
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(0.0001, now);
+    // Double ring: CING-CING!
+    const strikes = [0.0, 0.22, 0.46];
+    for (const st of strikes) {
+      env.gain.setValueAtTime(0.0001, now + st);
+      env.gain.linearRampToValueAtTime(1.0, now + st + 0.008);
+      env.gain.exponentialRampToValueAtTime(0.04, now + st + 0.20);
+    }
+    env.gain.exponentialRampToValueAtTime(0.0001, endTime);
+
+    const o1 = ctx.createOscillator();
+    o1.type = 'sine';
+    o1.frequency.setValueAtTime(baseF1 * spatial.doppler, now);
+
+    const o2 = ctx.createOscillator();
+    o2.type = 'triangle';
+    o2.frequency.setValueAtTime(baseF2 * spatial.doppler, now);
+
+    const o3 = ctx.createOscillator();
+    o3.type = 'sine';
+    o3.frequency.setValueAtTime(baseF3 * spatial.doppler, now);
+
+    const g2 = ctx.createGain();
+    g2.gain.value = 0.45;
+    const g3 = ctx.createGain();
+    g3.gain.value = 0.22;
+
+    o1.connect(env);
+    o2.connect(g2);
+    g2.connect(env);
+    o3.connect(g3);
+    g3.connect(env);
+    env.connect(stage.airFilter);
+
+    o1.start(now);
+    o2.start(now);
+    o3.start(now);
+    o1.stop(endTime + 0.03);
+    o2.stop(endTime + 0.03);
+    o3.stop(endTime + 0.03);
+
+    const voice = {
+      category: 'horn',
+      kind: 'tram_bell',
+      source: vehicle,
+      stage,
+      maxDist: 125,
+      refDist: 9.5,
+      baseGain: 0.42,
+      endTime,
+      doppler: spatial.doppler,
+      minDoppler: spatial.doppler,
+      maxDoppler: spatial.doppler,
+      lastDist: spatial.dist,
+      lastGain: spatial.gain,
+      lastPan: spatial.pan,
+      stopped: false,
+      applyDoppler(d, t) {
+        o1.frequency.setTargetAtTime(baseF1 * d, t, 0.02);
+        o2.frequency.setTargetAtTime(baseF2 * d, t, 0.02);
+        o3.frequency.setTargetAtTime(baseF3 * d, t, 0.02);
+      },
+      onCleanup() {
+        try {
+          o1.stop(); o2.stop(); o3.stop();
+          o1.disconnect(); o2.disconnect(); o3.disconnect();
+          g2.disconnect(); g3.disconnect(); env.disconnect();
+        } catch { /* ignore */ }
       },
     };
     activeVoices.push(voice);
@@ -943,6 +1074,7 @@ export function createDopplerTrafficAudio(options = {}) {
     playTaxiHorn,
     playTaxiYell,
     playBusHorn,
+    playTramBell,
     playScooterHorn,
     playFlybyWhoosh,
     update,

@@ -44,9 +44,9 @@ const RAW_CONTROL_POINTS = [
   { x: -322, y: 19.2, z: 585,  hw: 4.7,  surf: 'dirt',    zone: 'KOŠUTNJAK SPUST',    kicker: 'BRZ OFF-ROAD SPUST!', kosutnjak: true },
   { x: -262, y: 11.5, z: 500,  hw: 4.8,  surf: 'dirt',    zone: 'TOPČIDER IZLAZ',     kicker: 'NAZAD NA ASFALT', kosutnjak: true },
 
-  { x: -218, y: 7.8,  z: 420,  hw: 4.9,  surf: 'asphalt', zone: 'SAVAMALA',           kicker: 'RIVERFRONT CHICANE' },
-  { x: -228, y: 7.3,  z: 335,  hw: 4.9,  surf: 'asphalt', zone: 'SAVAMALA',           kicker: 'KARADJORDJEVA ST' },
-  { x: -215, y: 7.5,  z: 268,  hw: 5.0,  surf: 'asphalt', zone: 'BETON HALA',         kicker: 'SAVA WATERFRONT' },
+  { x: -218, y: 7.8,  z: 420,  hw: 4.9,  surf: 'tram',    zone: 'SAVAMALA',           kicker: 'RIVERFRONT CHICANE' },
+  { x: -228, y: 7.3,  z: 335,  hw: 4.9,  surf: 'tram',    zone: 'SAVAMALA',           kicker: 'KARADJORDJEVA ST' },
+  { x: -215, y: 7.5,  z: 268,  hw: 5.0,  surf: 'tram',    zone: 'BETON HALA',         kicker: 'SAVA WATERFRONT' },
   { x: -268, y: 9.8,  z: 205,  hw: 5.3,  surf: 'asphalt', zone: 'BRANKOV RAMP',       kicker: 'SECTOR 3 · MOST' },
 
   // ---- SECTOR 3: Brankov Most -> Usce Loop (Genex / Ada View) -> Kosancicev Venac Kaldrma -> Kalemegdan ----
@@ -140,6 +140,7 @@ export function createBelgradeTrack() {
       yaw,
       roadHalfWidth: hw,
       barrierHalfWidth: hw + (meta.surf === 'bridge' ? 1.3 : 1.9),
+      curbHeight: meta.surf === 'dirt' ? 0.12 : 0.22,
       surface: meta.surf,
       zone: meta.zone,
       kicker: meta.kicker,
@@ -152,6 +153,23 @@ export function createBelgradeTrack() {
 
   const totalLength = accumS + rawPts[0].distanceTo(rawPts[N - 1]);
 
+  // Smooth barrierHalfWidth and curbHeight across surface transitions (eliminates jagged steps at bridge/dirt edges)
+  const rawBarrierHW = samples.map((sp) => sp.barrierHalfWidth);
+  const rawCurbH = samples.map((sp) => sp.curbHeight);
+  const smoothWin = 6;
+  for (let i = 0; i < N; i++) {
+    let bSum = 0;
+    let cSum = 0;
+    for (let k = -smoothWin; k <= smoothWin; k++) {
+      const idx = (i + k + N) % N;
+      bSum += rawBarrierHW[idx];
+      cSum += rawCurbH[idx];
+    }
+    const count = smoothWin * 2 + 1;
+    samples[i].barrierHalfWidth = bSum / count;
+    samples[i].curbHeight = cSum / count;
+  }
+
   // Smooth half-widths slightly & compute signed curvature (for chevron placement & radar)
   for (let i = 0; i < N; i++) {
     const a = samples[(i - 4 + N) % N];
@@ -163,25 +181,33 @@ export function createBelgradeTrack() {
     samples[i].curvature = dYaw / ds;
   }
 
-  // Exact sector split distances + Slavija, Cerak & Kosutnjak S-ranges!
+  // Exact sector split distances + district S-ranges for authentic Belgrade traffic routing!
   const sector1End = totalLength * 0.22;
   const sector2End = totalLength * 0.635;
-  let slavijaRange = { start: Infinity, end: -Infinity };
-  let cerakRange = { start: Infinity, end: -Infinity };
-  let kosutnjakRange = { start: Infinity, end: -Infinity };
+  const makeRange = () => ({ start: Infinity, end: -Infinity });
+  const expandRange = (r, s) => {
+    if (s < r.start) r.start = s;
+    if (s > r.end) r.end = s;
+  };
+  const slavijaRange = makeRange();
+  const nemanjinaRange = makeRange();
+  const cerakRange = makeRange();
+  const kosutnjakRange = makeRange();
+  const savamalaRange = makeRange();
+  const brankovRange = makeRange();
+  const kaldraRange = makeRange();
+  const kalemegdanRange = makeRange();
   for (const sp of samples) {
-    if (sp.isSlavija) {
-      if (sp.s < slavijaRange.start) slavijaRange.start = sp.s;
-      if (sp.s > slavijaRange.end) slavijaRange.end = sp.s;
+    if (sp.isSlavija) expandRange(slavijaRange, sp.s);
+    if (sp.zone.includes('NEMANJINA')) expandRange(nemanjinaRange, sp.s);
+    if (sp.isCerak) expandRange(cerakRange, sp.s);
+    if (sp.isKosutnjak) expandRange(kosutnjakRange, sp.s);
+    if (sp.zone === 'SAVAMALA' || sp.zone === 'BETON HALA') expandRange(savamalaRange, sp.s);
+    if (sp.zone.includes('BRANKOV') || sp.zone.includes('USCE') || sp.zone === 'OLD TOWN APPROACH') {
+      expandRange(brankovRange, sp.s);
     }
-    if (sp.isCerak) {
-      if (sp.s < cerakRange.start) cerakRange.start = sp.s;
-      if (sp.s > cerakRange.end) cerakRange.end = sp.s;
-    }
-    if (sp.isKosutnjak) {
-      if (sp.s < kosutnjakRange.start) kosutnjakRange.start = sp.s;
-      if (sp.s > kosutnjakRange.end) kosutnjakRange.end = sp.s;
-    }
+    if (sp.surface === 'kaldrma') expandRange(kaldraRange, sp.s);
+    if (sp.zone === 'KALEMEGDAN' || sp.zone === 'BELGRADE FORTRESS') expandRange(kalemegdanRange, sp.s);
   }
 
   const wrapS = (s) => {
@@ -221,6 +247,7 @@ export function createBelgradeTrack() {
       curvature: lerp(a.curvature, b.curvature, t),
       roadHalfWidth: lerp(a.roadHalfWidth, b.roadHalfWidth, t),
       barrierHalfWidth: lerp(a.barrierHalfWidth, b.barrierHalfWidth, t),
+      curbHeight: lerp(a.curbHeight, b.curbHeight, t),
       surface: t < 0.5 ? a.surface : b.surface,
       zone: a.zone,
       kicker: a.kicker,
@@ -260,14 +287,40 @@ export function createBelgradeTrack() {
     }
 
     if (hintS === null || !Number.isFinite(hintS)) {
-      for (let i = 0; i < N; i++) {
+      // Coarse-to-fine global search: scan every 16th sample, keep top 3 candidates, then refine ±16
+      const stride = 16;
+      let c0 = 0, d0 = Infinity;
+      let c1 = 0, d1 = Infinity;
+      let c2 = 0, d2 = Infinity;
+      for (let i = 0; i < N; i += stride) {
         const p = samples[i];
         const dx = x - p.x;
         const dz = z - p.z;
-        const d2 = dx * dx + dz * dz;
-        if (d2 < bestD2) {
-          bestD2 = d2;
-          bestI = i;
+        const d2v = dx * dx + dz * dz;
+        if (d2v < d0) {
+          c2 = c1; d2 = d1;
+          c1 = c0; d1 = d0;
+          c0 = i;  d0 = d2v;
+        } else if (d2v < d1) {
+          c2 = c1; d2 = d1;
+          c1 = i;  d1 = d2v;
+        } else if (d2v < d2) {
+          c2 = i;  d2 = d2v;
+        }
+      }
+      const candidates = [c0, c1, c2];
+      for (let c = 0; c < 3; c++) {
+        const center = candidates[c];
+        for (let k = -stride; k <= stride; k++) {
+          const idx = (center + k + N) % N;
+          const p = samples[idx];
+          const dx = x - p.x;
+          const dz = z - p.z;
+          const d2v = dx * dx + dz * dz;
+          if (d2v < bestD2) {
+            bestD2 = d2v;
+            bestI = idx;
+          }
         }
       }
     }
@@ -322,12 +375,119 @@ export function createBelgradeTrack() {
 
     const proj = projectPoint(x, z, null);
     if (proj.surface !== 'bridge') {
-      const roadBlend = 1 - clamp((proj.dist - (proj.barrierHalfWidth + 2)) / 36, 0, 1);
+      // Keep a clean, generous roadbed depression under the street & sidewalks so hills never bleed onto asphalt
+      const roadBlend = 1 - clamp((proj.dist - (proj.barrierHalfWidth + 4.0)) / 38, 0, 1);
       const sb = roadBlend * roadBlend * (3 - 2 * roadBlend);
-      baseH = lerp(baseH, proj.y - 0.32, sb);
+      baseH = lerp(baseH, proj.y - 0.65, sb);
+    } else if (proj.dist < proj.barrierHalfWidth + 14) {
+      // Ensure riverbank terrain stays cleanly beneath the bridge deck & approaches
+      const bridgeBlend = 1 - clamp((proj.dist - (proj.barrierHalfWidth + 4.0)) / 10, 0, 1);
+      const sb = bridgeBlend * bridgeBlend * (3 - 2 * bridgeBlend);
+      baseH = Math.min(baseH, lerp(baseH, proj.y - 2.4, sb));
     }
 
     return baseH;
+  }
+
+  // Build side-street tram turnout junctions at every start/end of a 'tram' surface segment
+  // so tram rails curve naturally out of / into real Belgrade side streets instead of appearing abruptly!
+  const tramJunctions = [];
+  for (let i = 0; i < N; i++) {
+    const cur = samples[i];
+    if (cur.surface !== 'tram') continue;
+    const prev = samples[(i - 1 + N) % N];
+    const next = samples[(i + 1) % N];
+
+    const addJunction = (pt, isStart) => {
+      const dirSign = isStart ? -1 : 1;
+      const latCenter = 0.418 * pt.roadHalfWidth; // exact center between rail 1 (u=0.629) & rail 2 (u=0.789)
+      const railHalfGauge = 0.16 * pt.roadHalfWidth; // exact half-gauge matching canvas texture
+      // Quadratic Bezier curve in local (along, lat) -> smooth C1 tangent join with main street
+      const p0a = 0,              p0l = latCenter;
+      const p1a = dirSign * 14.5, p1l = latCenter;
+      const p2a = dirSign * 21.0, p2l = latCenter + 19.5;
+      // Straight side-street continuation tangent from P1 -> P2
+      const ea = p2a - p1a;
+      const el = p2l - p1l;
+      const eLen = Math.hypot(ea, el) || 1;
+      const uea = ea / eLen;
+      const uel = el / eLen;
+
+      const pts = [];
+      const curveSteps = 16;
+      const straightSteps = 8;
+      const straightLen = 32.0;
+
+      const pushLocalPt = (along, lat, da, dl) => {
+        const wx = pt.x + pt.tanX * along + pt.rightX * lat;
+        const wz = pt.z + pt.tanZ * along + pt.rightZ * lat;
+        // Tangent in world space pointing into the side street (away from boulevard)
+        const wtx = pt.tanX * da + pt.rightX * dl;
+        const wtz = pt.tanZ * da + pt.rightZ * dl;
+        const wtLen = Math.hypot(wtx, wtz) || 1;
+        const tx = wtx / wtLen;
+        const tz = wtz / wtLen;
+        // Right-hand perpendicular to turnout direction
+        const rx = -tz;
+        const rz = tx;
+        const wy = pt.y;
+        pts.push({ x: wx, y: wy, z: wz, tanX: tx, tanZ: tz, rightX: rx, rightZ: rz, yaw: Math.atan2(tx, tz) });
+      };
+
+      for (let k = 0; k <= curveSteps; k++) {
+        const t = k / curveSteps;
+        const omt = 1 - t;
+        const along = omt * omt * p0a + 2 * omt * t * p1a + t * t * p2a;
+        const lat = omt * omt * p0l + 2 * omt * t * p1l + t * t * p2l;
+        const da = 2 * omt * (p1a - p0a) + 2 * t * (p2a - p1a);
+        const dl = 2 * omt * (p1l - p0l) + 2 * t * (p2l - p1l);
+        pushLocalPt(along, lat, da, dl);
+      }
+      for (let k = 1; k <= straightSteps; k++) {
+        const d = (k / straightSteps) * straightLen;
+        pushLocalPt(p2a + uea * d, p2l + uel * d, uea, uel);
+      }
+
+      // Compute cumulative arc length along turnout
+      let acc = 0;
+      pts[0].s = 0;
+      for (let k = 1; k < pts.length; k++) {
+        acc += Math.hypot(pts[k].x - pts[k - 1].x, pts[k].z - pts[k - 1].z);
+        pts[k].s = acc;
+      }
+
+      tramJunctions.push({
+        s: pt.s,
+        sampleIdx: pt.i,
+        isStart,
+        side: 1,
+        zone: pt.zone,
+        roadHalfWidth: pt.roadHalfWidth,
+        barrierHalfWidth: pt.barrierHalfWidth,
+        railHalfGauge,
+        sideStreetHalfWidth: 4.1,
+        totalLen: acc,
+        pts,
+      });
+    };
+
+    if (prev.surface !== 'tram') addJunction(cur, true);
+    if (next.surface !== 'tram') addJunction(cur, false);
+  }
+
+  function isNearTramJunction(x, z, extraRadius = 0) {
+    for (let j = 0; j < tramJunctions.length; j++) {
+      const jc = tramJunctions[j];
+      const clearR = jc.sideStreetHalfWidth + 3.2 + extraRadius;
+      const clearR2 = clearR * clearR;
+      for (let k = 2; k < jc.pts.length; k += 2) {
+        const p = jc.pts[k];
+        const dx = x - p.x;
+        const dz = z - p.z;
+        if (dx * dx + dz * dz < clearR2) return true;
+      }
+    }
+    return false;
   }
 
   return {
@@ -336,8 +496,15 @@ export function createBelgradeTrack() {
     sector1End,
     sector2End,
     slavijaRange,
+    nemanjinaRange,
     cerakRange,
     kosutnjakRange,
+    savamalaRange,
+    brankovRange,
+    kaldraRange,
+    kalemegdanRange,
+    tramJunctions,
+    isNearTramJunction,
     wrapS,
     sampleAt,
     projectPoint,
@@ -355,7 +522,7 @@ export function createBelgradeTrack() {
       nationalTheatrePos: new THREE.Vector3(-34, 23.0, -32),
       princeMihailoPos: new THREE.Vector3(-26, 23.0, 14),
       genexPos: new THREE.Vector3(-680, 10.0, 65),
-      adaBridgePos: new THREE.Vector3(-505, 0.0, 585),
+      adaBridgePos: new THREE.Vector3(-640, 0.0, 595),
       pobednikPos: new THREE.Vector3(-72, 29.0, -408),
       kalemegdanCenter: new THREE.Vector3(-90, 27.5, -395),
     },
