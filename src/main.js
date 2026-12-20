@@ -32,7 +32,12 @@ async function boot() {
 
   // 3. Belgrade Full-Lap Track (~3.3 km closed street circuit)
   const track = createBelgradeTrack();
-  const trackScene = buildBelgradeTrackScene(track);
+  const trackScene = buildBelgradeTrackScene(track, { isMobile: gfx.isMobile });
+  // Freeze static track world matrices once (eliminates per-frame matrix traversal on static geometry)
+  trackScene.group.updateMatrixWorld(true);
+  trackScene.group.traverse((obj) => {
+    obj.matrixAutoUpdate = false;
+  });
   scene.add(trackScene.group);
 
   // 4. Sky, Clouds, Golden-Hour Lighting & Car-Tracking Shadows
@@ -41,7 +46,7 @@ async function boot() {
   // 5. Belgrade Iconic Landmarks, Instanced Props, Animated GSP Trams, Slavija Jam, Taxis, Buses, Couriers & Potholes!
   const landmarks = buildBelgradeLandmarks(track);
   scene.add(landmarks.group);
-  const props = buildBelgradeProps(track);
+  const props = buildBelgradeProps(track, { isMobile: gfx.isMobile });
   scene.add(props.group);
 
   // 6. Hero Yugo 45 + Drift Smoke/Skid VFX + Translucent Best-Lap Ghost Yugo
@@ -64,6 +69,7 @@ async function boot() {
   const camRig = createCameraRig(camera);
 
   const traffic = buildBelgradeTraffic(track, {
+    isMobile: gfx.isMobile,
     onTaxiHorn: (vehicle, pattern, volMul) => dopplerAudio.playTaxiHorn(vehicle, pattern, volMul),
     onTaxiYell: (vehicle, shoutEntry, opts) => dopplerAudio.playTaxiYell(vehicle, shoutEntry, opts),
     onFlybyWhoosh: (vehicle, intensity) => dopplerAudio.playFlybyWhoosh(vehicle, intensity),
@@ -218,6 +224,9 @@ async function boot() {
       const info = radio.cycleStation();
       hud.showLandmarkToast('YUGO RADIO', info.label, 1400);
     },
+    onFullscreen: () => {
+      hud.toggleFullscreen?.();
+    },
     onMenu: () => {
       if (phase !== 'title') goToTitle();
     },
@@ -340,10 +349,12 @@ async function boot() {
       }
     }
 
-    // Fixed 60 Hz physics accumulation with previous-pose capture for smooth render interpolation
+    // Fixed 60 Hz physics accumulation with catch-up cap (prevents frame-freeze spiral on mobile!)
     accum += dt;
-    while (accum >= FIXED_DT) {
+    let physSteps = 0;
+    while (accum >= FIXED_DT && physSteps < 3) {
       accum -= FIXED_DT;
+      physSteps++;
       prevPose.x = physics.state.x;
       prevPose.y = physics.state.y;
       prevPose.z = physics.state.z;
@@ -358,6 +369,7 @@ async function boot() {
         physics.stepFixed({ throttle: 0, brake: 0.45, steer: 0, handbrake: false }, FIXED_DT, true);
       }
     }
+    if (accum >= FIXED_DT) accum = FIXED_DT * 0.5;
 
     const st = physics.state;
     const interpAlpha = (phase === 'race' || phase === 'finish') ? clamp(accum / FIXED_DT, 0, 1) : 1;

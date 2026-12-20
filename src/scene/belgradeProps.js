@@ -15,7 +15,8 @@ import {
  * - Animated Yellow/Red Belgrade GSP Trams (Tatra KT4 "Katica") along Nemanjina!
  * - Stylized Linden Trees, Gooseneck Streetlamps, Sidewalk Café Umbrellas, & Cyrillic/Latin Road Signs!
  */
-export function buildBelgradeProps(track) {
+export function buildBelgradeProps(track, options = {}) {
+  const isMobile = !!options.isMobile;
   const group = new THREE.Group();
   const rng = mulberry32(198045);
   const samples = track.samples;
@@ -331,7 +332,7 @@ export function buildBelgradeProps(track) {
     kioskMatrices.length
   );
   kioskMatrices.forEach((m, idx) => kioskInst.setMatrixAt(idx, m));
-  kioskInst.castShadow = true;
+  kioskInst.castShadow = !isMobile;
   group.add(kioskInst);
 
   // Sidewalk Café Umbrellas (Belgrade kafić culture along Terazije, Beton Hala, Kosancicev Venac!)
@@ -369,7 +370,7 @@ export function buildBelgradeProps(track) {
       umbInst.setMatrixAt(idx, m);
       umbInst.setColorAt(idx, umbColors[idx % umbColors.length]);
     });
-    umbInst.castShadow = true;
+    umbInst.castShadow = !isMobile;
     group.add(umbInst);
   }
 

@@ -30,24 +30,24 @@ export async function createGameRenderer(canvas, scene, camera) {
   let isWebGPU = false;
 
   const maxDpr = isMobile
-    ? Math.min(window.devicePixelRatio || 1, 1.0)
+    ? Math.min(window.devicePixelRatio || 1, 1.35)
     : Math.min(window.devicePixelRatio || 1, 1.45);
   let currentDpr = maxDpr;
-  const minDpr = isMobile ? 0.65 : 0.85;
+  const minDpr = isMobile ? 0.95 : 0.85;
 
   const buildRenderer = async (useForceWebGL) => {
     const r = new THREE.WebGPURenderer({
       canvas,
-      antialias: !isMobile,
+      antialias: true,
       powerPreference: 'high-performance',
       forceWebGL: useForceWebGL,
     });
     r.setPixelRatio(currentDpr);
     r.setSize(window.innerWidth, window.innerHeight, false);
     r.toneMapping = THREE.ACESFilmicToneMapping;
-    r.toneMappingExposure = 1.08;
+    r.toneMappingExposure = 1.12;
     r.shadowMap.enabled = true;
-    r.shadowMap.type = isMobile ? THREE.BasicShadowMap : THREE.PCFSoftShadowMap;
+    r.shadowMap.type = THREE.PCFSoftShadowMap;
     await r.init();
     return r;
   };
@@ -63,8 +63,8 @@ export async function createGameRenderer(canvas, scene, camera) {
 
   let inkPipeline = null;
   const inkParam = params.get('ink');
-  // Skip expensive full-screen depth-pass post-processing by default on mobile GPUs
-  let usePostProcess = inkParam === '1' ? true : (inkParam === '0' ? false : !isMobile);
+  // Keep signature TSL ink outlines enabled on both desktop & mobile (can override via ?ink=0)
+  let usePostProcess = inkParam !== '0';
 
   if (usePostProcess) {
     try {
@@ -88,8 +88,12 @@ export async function createGameRenderer(canvas, scene, camera) {
   window.addEventListener('orientationchange', () => {
     setTimeout(resize, 120);
   });
+  document.addEventListener('fullscreenchange', () => setTimeout(resize, 60));
+  document.addEventListener('webkitfullscreenchange', () => setTimeout(resize, 60));
 
   let lowFpsStreak = 0;
+  let highFpsStreak = 0;
+  const bootTime = performance.now();
 
   return {
     renderer,
@@ -99,36 +103,63 @@ export async function createGameRenderer(canvas, scene, camera) {
     inkPipeline,
     resize,
     adaptQuality(fps) {
-      // Automatically keep browser smooth on mobile & lower-end integrated GPUs
-      if (fps > 0 && fps < 46) {
+      // Ignore initial shader warmup frames
+      if (performance.now() - bootTime < 2200) return;
+
+      const lowTarget = isMobile ? 42 : 46;
+      const highTarget = isMobile ? 55 : 58;
+
+      if (fps > 0 && fps < lowTarget) {
         lowFpsStreak++;
-        const triggerStreak = isMobile ? 2 : 3;
+        highFpsStreak = 0;
+        const triggerStreak = isMobile ? 3 : 3;
         if (lowFpsStreak >= triggerStreak) {
           lowFpsStreak = 0;
-          if (usePostProcess && isMobile) {
-            usePostProcess = false;
-            return;
-          }
           if (currentDpr > minDpr) {
-            currentDpr = Math.max(minDpr, +(currentDpr - 0.15).toFixed(2));
+            currentDpr = Math.max(minDpr, +(currentDpr - 0.1).toFixed(2));
             resize();
             return;
           }
-          if (isMobile && fps < 36 && renderer.shadowMap.enabled) {
+          // Last-resort fallback only if device is genuinely struggling below 28 FPS
+          if (isMobile && fps < 28 && usePostProcess) {
+            usePostProcess = false;
+            return;
+          }
+          if (isMobile && fps < 20 && renderer.shadowMap.enabled) {
             renderer.shadowMap.enabled = false;
+          }
+        }
+      } else if (fps >= highTarget) {
+        lowFpsStreak = 0;
+        highFpsStreak++;
+        // Smoothly restore visual fidelity when GPU has headroom!
+        if (highFpsStreak >= 6) {
+          highFpsStreak = 0;
+          if (!renderer.shadowMap.enabled) {
+            renderer.shadowMap.enabled = true;
+            return;
+          }
+          if (!usePostProcess && inkPipeline && inkParam !== '0') {
+            usePostProcess = true;
+            return;
+          }
+          if (currentDpr < maxDpr) {
+            currentDpr = Math.min(maxDpr, +(currentDpr + 0.1).toFixed(2));
+            resize();
           }
         }
       } else {
         lowFpsStreak = 0;
+        highFpsStreak = 0;
       }
     },
     setMood(mood) {
       if (mood === 'dusk') {
-        renderer.toneMappingExposure = 1.05;
+        renderer.toneMappingExposure = 1.08;
       } else if (mood === 'midday') {
-        renderer.toneMappingExposure = 1.04;
+        renderer.toneMappingExposure = 1.06;
       } else {
-        renderer.toneMappingExposure = 1.10;
+        renderer.toneMappingExposure = 1.12;
       }
       inkPipeline?.setMood(mood);
     },

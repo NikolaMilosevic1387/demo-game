@@ -143,11 +143,11 @@ export function createSkyAndLighting(scene, waterMesh, options = {}) {
 
   const sunLight = new THREE.DirectionalLight('#ffe0a8', 2.35);
   sunLight.castShadow = true;
-  const shadowSize = isMobile ? 512 : 1024;
+  const shadowSize = isMobile ? 768 : 1024;
   sunLight.shadow.mapSize.set(shadowSize, shadowSize);
   sunLight.shadow.camera.near = 15;
-  sunLight.shadow.camera.far = isMobile ? 190 : 260;
-  const shadowExtent = isMobile ? 38 : 52;
+  sunLight.shadow.camera.far = isMobile ? 220 : 260;
+  const shadowExtent = isMobile ? 42 : 52;
   sunLight.shadow.camera.left = -shadowExtent;
   sunLight.shadow.camera.right = shadowExtent;
   sunLight.shadow.camera.top = shadowExtent;

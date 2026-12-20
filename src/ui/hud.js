@@ -92,6 +92,50 @@ export function createHUD(track, callbacks) {
     soundBtn.textContent = next ? 'SFX: ON' : 'SFX: OFF';
   });
 
+  // Cross-platform Fullscreen toggle (PC + Android + graceful iOS Safari fallback)
+  const fsTitleBtn = el('fullscreenToggleTitle');
+  const fsHudBtn = el('hudFullscreenBtn');
+  const getFsElement = () => document.fullscreenElement || document.webkitFullscreenElement || null;
+
+  const syncFullscreenButtons = () => {
+    const active = !!getFsElement();
+    if (fsTitleBtn) {
+      fsTitleBtn.textContent = active ? '✕ EXIT FS' : '⛶ FULL';
+      fsTitleBtn.classList.toggle('btn-active', active);
+    }
+    if (fsHudBtn) {
+      fsHudBtn.textContent = active ? '✕' : '⛶';
+      fsHudBtn.classList.toggle('btn-active', active);
+    }
+  };
+
+  const toggleFullscreen = async () => {
+    const docEl = document.documentElement;
+    try {
+      if (getFsElement()) {
+        if (document.exitFullscreen) await document.exitFullscreen();
+        else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
+      } else if (docEl.requestFullscreen) {
+        await docEl.requestFullscreen({ navigationUI: 'hide' });
+      } else if (docEl.webkitRequestFullscreen) {
+        docEl.webkitRequestFullscreen();
+      } else {
+        // iOS Safari does not support Element.requestFullscreen on non-video elements
+        window.scrollTo(0, 1);
+        showToast('FULLSCREEN', 'DODAJ NA POČETNI EKRAN (PWA)', 2400);
+      }
+    } catch (err) {
+      console.warn('Fullscreen toggle blocked:', err);
+    }
+    syncFullscreenButtons();
+  };
+
+  fsTitleBtn?.addEventListener('click', blurThen(toggleFullscreen));
+  fsHudBtn?.addEventListener('click', blurThen(toggleFullscreen));
+  document.addEventListener('fullscreenchange', syncFullscreenButtons);
+  document.addEventListener('webkitfullscreenchange', syncFullscreenButtons);
+  syncFullscreenButtons();
+
   // ---- 3. Compute Circuit 2D Projection Bounds for Mini Maps ----
   let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
   for (const s of track.samples) {
@@ -358,6 +402,9 @@ export function createHUD(track, callbacks) {
   let lastGearStr = '';
   let lastKmh = -1;
   let lastFpsStr = '';
+  let lastRpmPct = -1;
+  let lastRadioLabel = '';
+  let lastProgPct = -1;
 
   // Toast timer
   let toastTimeout = null;
@@ -371,6 +418,7 @@ export function createHUD(track, callbacks) {
   }
 
   return {
+    toggleFullscreen,
     setBackendBadge(label, isWebGPU) {
       const badge = el('backendBadge');
       badge.textContent = isWebGPU ? 'WEBGPU ACTIVE' : 'WEBGL2 FALLBACK';
@@ -434,12 +482,17 @@ export function createHUD(track, callbacks) {
     },
     updateRadioUI(stationInfo, beatState) {
       if (!domRadioBtn) return;
-      domRadioText.textContent = stationInfo.label;
+      if (stationInfo.label !== lastRadioLabel) {
+        lastRadioLabel = stationInfo.label;
+        domRadioText.textContent = stationInfo.label;
+      }
       domRadioBtn.classList.toggle('cerak-mode', stationInfo.enabled && stationInfo.isCerak);
       domRadioBtn.classList.toggle('muted', !stationInfo.enabled);
-      for (let i = 0; i < domEqBars.length; i++) {
-        const h = stationInfo.enabled ? Math.round(3 + (beatState.eqBars[i] || 0.2) * 12) : 2;
-        domEqBars[i].style.height = `${h}px`;
+      if ((hudTick & 1) === 0) {
+        for (let i = 0; i < domEqBars.length; i++) {
+          const h = stationInfo.enabled ? Math.round(3 + (beatState.eqBars[i] || 0.2) * 12) : 2;
+          domEqBars[i].style.height = `${h}px`;
+        }
       }
     },
     spawnBeatNote(screenX, screenY, isCerak, beatCount) {
@@ -520,22 +573,27 @@ export function createHUD(track, callbacks) {
     },
     updateRaceHUD(state, ghostPose, fps, backendLabel) {
       hudTick++;
-      domLapTime.textContent = formatTime(state.lapTime);
+      const isHalfTick = (hudTick & 1) === 0;
+      if (isHalfTick || state.lapTime === 0) {
+        domLapTime.textContent = formatTime(state.lapTime);
+      }
       const fpsStr = `${fps} FPS · ${backendLabel}`;
       if (fpsStr !== lastFpsStr) {
         lastFpsStr = fpsStr;
         domFps.textContent = fpsStr;
       }
 
-      // Live Ghost Delta
-      if (ghostPose && state.racing && state.lapTime > 1.0) {
-        const diffMeters = state.totalProgress - ghostPose.progress;
-        const estSec = -diffMeters / Math.max(18, state.speed || 26);
-        domDelta.classList.remove('hidden', 'ahead', 'behind');
-        domDelta.classList.add(estSec <= 0 ? 'ahead' : 'behind');
-        domDelta.textContent = `${estSec <= 0 ? '' : '+'}${estSec.toFixed(2)}s`;
-      } else {
-        domDelta.classList.add('hidden');
+      // Live Ghost Delta (30 Hz)
+      if (isHalfTick) {
+        if (ghostPose && state.racing && state.lapTime > 1.0) {
+          const diffMeters = state.totalProgress - ghostPose.progress;
+          const estSec = -diffMeters / Math.max(18, state.speed || 26);
+          domDelta.classList.remove('hidden', 'ahead', 'behind');
+          domDelta.classList.add(estSec <= 0 ? 'ahead' : 'behind');
+          domDelta.textContent = `${estSec <= 0 ? '' : '+'}${estSec.toFixed(2)}s`;
+        } else {
+          domDelta.classList.add('hidden');
+        }
       }
 
       // Authentic Yugo 45 dashboard speedometer (0 -> 150 km/h across -125..+125 deg)
@@ -547,17 +605,20 @@ export function createHUD(track, callbacks) {
       const frac = clamp(state.speedKmh / 150, 0, 1);
       const deg = -125 + frac * 250;
       domNeedle.setAttribute('transform', `rotate(${deg.toFixed(1)} 80 80)`);
-      if ((hudTick & 1) === 0) {
+      if ((hudTick & 3) === 0) {
         domArcFill.setAttribute(
           'd',
           frac > 0.01 ? arcPath(80, 80, 61, -125, -125 + frac * 250) : ''
         );
       }
 
-      // RPM & Gear
-      const rpmPct = clamp(state.rpm, 0.08, 1.0) * 100;
-      domRpmFill.style.width = `${rpmPct.toFixed(0)}%`;
-      domRpmFill.classList.toggle('redline', state.rpm > 0.88);
+      // RPM & Gear (only mutate DOM when value actually changes)
+      const rpmPct = Math.round(clamp(state.rpm, 0.08, 1.0) * 100);
+      if (rpmPct !== lastRpmPct) {
+        lastRpmPct = rpmPct;
+        domRpmFill.style.width = `${rpmPct}%`;
+        domRpmFill.classList.toggle('redline', state.rpm > 0.88);
+      }
       const gStr = state.reversing ? 'R' : String(state.gear);
       if (gStr !== lastGearStr) {
         lastGearStr = gStr;
@@ -582,7 +643,7 @@ export function createHUD(track, callbacks) {
 
       const drifting = state.driftIntensity > 0.22 && state.speed > 10;
       domDrift.classList.toggle('hidden', !drifting);
-      if (drifting) {
+      if (drifting && isHalfTick) {
         const degDrift = Math.round(Math.abs(state.slipAngle) * 57.3);
         domDrift.textContent = `DRIFT ${degDrift}°`;
       }
@@ -590,9 +651,12 @@ export function createHUD(track, callbacks) {
       domWrongWay.classList.toggle('hidden', !state.wrongWay);
 
       // Throttle 2D radar canvases to ~30 Hz (and skip drawing when hidden on compact mobile screens!)
-      if ((hudTick & 1) === 0) {
+      if (isHalfTick) {
         const pct = clamp(Math.round((state.totalProgress / track.totalLength) * 100), 0, 100);
-        domProgPct.textContent = `${pct}%`;
+        if (pct !== lastProgPct) {
+          lastProgPct = pct;
+          domProgPct.textContent = `${pct}%`;
+        }
         if (radarCanvas.offsetParent !== null) {
           drawTrackAheadRadar(state);
         }

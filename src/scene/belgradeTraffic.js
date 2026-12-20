@@ -514,6 +514,8 @@ function buildCourierMesh(brand, logoTex) {
  */
 export function buildBelgradeTraffic(track, callbacks = {}) {
   const group = new THREE.Group();
+  const isMobile = !!callbacks.isMobile;
+  const cullDistSq = isMobile ? 360 * 360 : 520 * 520;
 
   const nextMaleTaxiShout = createShuffleBag(TAXI_MALE_HECKLES);
   const nextFemaleTaxiShout = createShuffleBag(TAXI_FEMALE_HECKLES);
@@ -1806,8 +1808,14 @@ export function buildBelgradeTraffic(track, callbacks = {}) {
           placeOnSpline(v, v.s, v.lat, 0, dt, curSpeed);
         }
 
+        const dx = v.x - carState.x;
+        const dz = v.z - carState.z;
+        const dSq = dx * dx + dz * dz;
+        const inView = dSq < cullDistSq;
+        v.mesh.visible = inView;
+
         // Animate angry taxi driver leaning out the window + flashing high-beams + horn rumble!
-        if (v.kind === 'taxi' && v.mesh.userData) {
+        if (inView && dSq < 130 * 130 && v.kind === 'taxi' && v.mesh.userData) {
           const { bodyPivot, armPivot, flashMat } = v.mesh.userData;
           if (armPivot) {
             if (v.yellAnimTimer > 0) {
@@ -1841,9 +1849,7 @@ export function buildBelgradeTraffic(track, callbacks = {}) {
 
         if (!isRacing) continue;
 
-        const dx = v.x - carState.x;
-        const dz = v.z - carState.z;
-        const dCar = Math.hypot(dx, dz);
+        const dCar = Math.sqrt(dSq);
         const safeD = Math.max(dCar, 0.1);
         const ux = dx / safeD;
         const uz = dz / safeD;

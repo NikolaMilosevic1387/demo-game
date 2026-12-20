@@ -11,6 +11,7 @@ import {
   vec3,
   vec4,
   abs,
+  dot,
   max,
   min,
   mix,
@@ -57,11 +58,11 @@ export function createInkPipeline(renderer, scene, camera) {
     // Mask out far sky dome
     const skyMask = float(1.0).sub(smoothstep(uFar.mul(0.55), uFar.mul(0.88), zc));
 
-    // Slightly bolder radius up close (hero Yugo) thinning smoothly with distance — all in ONE 4-tap cross!
-    const resScale = max(screenSize.y.div(900.0), float(0.8));
-    const nearBoost = mix(float(1.65), float(0.95), smoothstep(float(12.0), float(52.0), zc));
-    const distThin = mix(float(1.0), float(0.62), smoothstep(float(55.0), float(300.0), zc));
-    const r = float(1.18).mul(resScale).mul(nearBoost).mul(distThin);
+    // Crisp resolution-adaptive outline radius (stays fine on short mobile landscape screens!)
+    const resScale = clamp(screenSize.y.div(900.0), float(0.62), float(1.35));
+    const nearBoost = mix(float(1.48), float(0.92), smoothstep(float(12.0), float(52.0), zc));
+    const distThin = mix(float(1.0), float(0.60), smoothstep(float(55.0), float(300.0), zc));
+    const r = float(1.12).mul(resScale).mul(nearBoost).mul(distThin);
 
     const dx = vec2(r.div(screenSize.x), float(0.0));
     const dy = vec2(float(0.0), r.div(screenSize.y));
@@ -98,7 +99,11 @@ export function createInkPipeline(renderer, scene, camera) {
 
     let col = base.rgb;
 
-    const rimLit = min(col.mul(1.15).add(uRimColor.mul(0.075)), vec3(2.0));
+    // Subtle stylized vibrance boost (makes Belgrade golden hour & Zastava paint pop!)
+    const luma = dot(col, vec3(0.299, 0.587, 0.114));
+    col = max(mix(vec3(luma), col, float(1.12)), vec3(0.0));
+
+    const rimLit = min(col.mul(1.16).add(uRimColor.mul(0.085)), vec3(2.0));
     col = mix(col, rimLit, rim.mul(uRimStrength));
 
     const inkShade = mix(uInkColor, col.mul(0.10), float(0.24));
@@ -126,15 +131,15 @@ export function createInkPipeline(renderer, scene, camera) {
     setMood(mood) {
       if (mood === 'dusk') {
         uRimColor.value.set('#ff9955');
-        uRimStrength.value = 0.52;
+        uRimStrength.value = 0.56;
         uInkColor.value.set('#0e0b14');
       } else if (mood === 'midday') {
         uRimColor.value.set('#fff6de');
-        uRimStrength.value = 0.36;
+        uRimStrength.value = 0.40;
         uInkColor.value.set('#1a1615');
       } else {
         uRimColor.value.set('#ffd294');
-        uRimStrength.value = 0.44;
+        uRimStrength.value = 0.48;
         uInkColor.value.set('#1c1211');
       }
     },

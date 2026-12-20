@@ -179,6 +179,9 @@ body[data-phase="finish"] #finishScreen { display: flex; }
 .btn-dark { background: rgba(18, 18, 18, 0.92); color: var(--paper); }
 .btn-dark:hover { background: #2c2a28; }
 
+.btn-torn.btn-active { background: var(--yellow); color: var(--ink); }
+.btn-torn.btn-active:hover { background: #ffd84d; }
+
 .btn-sm { font-size: 14px; padding: 6px 13px; }
 
 .btn-play {

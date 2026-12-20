@@ -230,7 +230,8 @@ function createStartLineTexture() {
  * Brankov Most steel structure, RallyRun red-white instanced guardrails,
  * chevron turn markers, and sculpted Belgrade terrain + Sava River.
  */
-export function buildBelgradeTrackScene(track) {
+export function buildBelgradeTrackScene(track, options = {}) {
+  const isMobile = !!options.isMobile;
   const group = new THREE.Group();
   const samples = track.samples;
   const N = samples.length;
@@ -834,7 +835,7 @@ export function buildBelgradeTrackScene(track) {
       chevronTransforms.length
     );
     chevronTransforms.forEach((m, idx) => chevInst.setMatrixAt(idx, m));
-    chevInst.castShadow = true;
+    chevInst.castShadow = !isMobile;
     group.add(chevInst);
   }
 
